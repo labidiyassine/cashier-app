@@ -1,0 +1,1038 @@
+from PyQt6.QtWidgets import (
+    QWidget, QHBoxLayout, QVBoxLayout, QLineEdit,
+    QPushButton, QLabel, QScrollArea, QGridLayout,
+    QFrame, QMessageBox, QDialog, QSizePolicy,
+    QButtonGroup, QStackedWidget, QComboBox, QFileDialog,
+)
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QFont, QKeySequence, QShortcut
+
+from core import app_settings
+from core import products as product_core
+from core import sales as sales_core
+from config.settings import CURRENCY, TAX_RATE
+from ui.pages.reports import ReportsPage
+from ui.pages.stock import StockPage
+from ui.pages.bills import BillsPage
+from ui.dialogs.payment import PaymentDialog
+from core.images import save_logo_image, resolve_image_path
+from core.receipt import print_sale_receipt
+from ui.utils import product_pixmap
+
+# ── Palette ────────────────────────────────────────────────────────────────────
+ACCENT     = "#E8445A"
+SIDEBAR_BG = "#1E2235"
+SIDEBAR_FG = "#8A90A8"
+CARD_BG    = "#FFFFFF"
+PAGE_BG    = "#F4F6FB"
+TEXT_PRI   = "#1A1C2A"
+TEXT_SEC   = "#888CA0"
+BORDER     = "#E8EAF0"
+THUMB_BG   = "#F0F2F8"
+
+
+# ── Helpers ────────────────────────────────────────────────────────────────────
+
+def _lbl(text, size=13, bold=False, color=TEXT_PRI):
+    w = QLabel(text)
+    f = QFont("Arial", size)
+    f.setBold(bold)
+    w.setFont(f)
+    w.setStyleSheet(f"color:{color};background:transparent;")
+    return w
+
+
+def _hline():
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.HLine)
+    line.setStyleSheet(f"color:{BORDER};")
+    return line
+
+
+class _SettingsPage(QWidget):
+    def __init__(self, business_id, cashier_id, on_language_changed=None, on_restaurant_mode_changed=None, parent=None):
+        super().__init__(parent)
+        self.business_id = business_id
+        self.cashier_id = cashier_id
+        self._on_language_changed = on_language_changed
+        self._on_restaurant_mode_changed = on_restaurant_mode_changed
+        self._pending_logo_source = None
+        self._remove_logo = False
+        self._settings = app_settings.get_settings(business_id)
+
+        self.setStyleSheet(f"background:{PAGE_BG};")
+        lo = QVBoxLayout(self)
+        lo.setContentsMargins(24, 20, 24, 20)
+        lo.setSpacing(16)
+
+        self.title_lbl = QLabel(
+            f'<span style="color:{TEXT_PRI};font-size:19px;font-weight:500;">'
+            f'{app_settings.tr("Settings", self.business_id)}</span>'
+        )
+        lo.addWidget(self.title_lbl)
+        lo.addWidget(_hline())
+
+        cards = QHBoxLayout()
+        cards.setSpacing(12)
+
+        lang_card = QFrame()
+        lang_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
+        lang_lo = QVBoxLayout(lang_card)
+        lang_lo.setContentsMargins(16, 12, 16, 12)
+        lang_lo.setSpacing(6)
+        self.lang_lbl = _lbl(app_settings.tr("Language", self.business_id), 11, color=TEXT_SEC)
+        lang_lo.addWidget(self.lang_lbl)
+        self.lang_box = QComboBox()
+        for code, label in app_settings.LANGUAGE_OPTIONS:
+            self.lang_box.addItem(label, code)
+        idx = self.lang_box.findData(app_settings.get_language(self.business_id))
+        if idx >= 0:
+            self.lang_box.setCurrentIndex(idx)
+        self.lang_box.setStyleSheet(
+            f"QComboBox{{background:{CARD_BG};border:1px solid {BORDER};border-radius:8px;"
+            f"padding:6px 10px;font-size:13px;color:{TEXT_PRI};}}"
+        )
+        lang_lo.addWidget(self.lang_box)
+        cards.addWidget(lang_card)
+
+        logo_card = QFrame()
+        logo_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
+        logo_lo = QVBoxLayout(logo_card)
+        logo_lo.setContentsMargins(16, 12, 16, 12)
+        logo_lo.setSpacing(6)
+        self.logo_lbl = _lbl(app_settings.tr("Logo", self.business_id), 11, color=TEXT_SEC)
+        logo_lo.addWidget(self.logo_lbl)
+        self.logo_preview = QLabel()
+        self.logo_preview.setFixedSize(120, 70)
+        self.logo_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.logo_preview.setStyleSheet(f"background:{THUMB_BG};border-radius:10px;")
+        self._refresh_logo_preview()
+        logo_lo.addWidget(self.logo_preview)
+        logo_btns = QHBoxLayout()
+        self.pick_btn = QPushButton(app_settings.tr("Select logo", self.business_id))
+        self.pick_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pick_btn.clicked.connect(self._pick_logo)
+        self.pick_btn.setStyleSheet(
+            f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:8px;padding:0 12px;height:32px;}}"
+            f"QPushButton:hover{{background:#D03550;}}"
+        )
+        self.remove_btn = QPushButton(app_settings.tr("Remove logo", self.business_id))
+        self.remove_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.remove_btn.clicked.connect(self._remove_logo_image)
+        self.remove_btn.setStyleSheet(
+            f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;height:32px;}}"
+        )
+        logo_btns.addWidget(self.pick_btn)
+        logo_btns.addWidget(self.remove_btn)
+        logo_lo.addLayout(logo_btns)
+        cards.addWidget(logo_card)
+
+        shift_card = QFrame()
+        shift_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
+        shift_lo = QVBoxLayout(shift_card)
+        shift_lo.setContentsMargins(16, 12, 16, 12)
+        shift_lo.setSpacing(6)
+        self.shift_lbl = _lbl(app_settings.tr("Shift started", self.business_id), 11, color=TEXT_SEC)
+        shift_lo.addWidget(self.shift_lbl)
+        self.shift_label = _lbl(self._shift_text(), 18, bold=True)
+        shift_lo.addWidget(self.shift_label)
+        self.start_btn = QPushButton(app_settings.tr("Start day", self.business_id))
+        self.start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.start_btn.clicked.connect(self._start_day)
+        self.start_btn.setStyleSheet(
+            f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:8px;padding:0 12px;height:32px;}}"
+            f"QPushButton:hover{{background:#D03550;}}"
+        )
+        shift_lo.addWidget(self.start_btn)
+        self.end_btn = QPushButton(app_settings.tr("End shift", self.business_id))
+        self.end_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.end_btn.clicked.connect(self._end_shift)
+        self.end_btn.setStyleSheet(
+            f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;height:32px;}}"
+        )
+        shift_lo.addWidget(self.end_btn)
+        cards.addWidget(shift_card)
+
+        # Restaurant mode card
+        rest_card = QFrame()
+        rest_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
+        rest_lo = QVBoxLayout(rest_card)
+        rest_lo.setContentsMargins(16, 12, 16, 12)
+        rest_lo.setSpacing(6)
+        self.rest_lbl = _lbl(app_settings.tr("Restaurant Mode", self.business_id), 11, color=TEXT_SEC)
+        rest_lo.addWidget(self.rest_lbl)
+        self.rest_toggle = QPushButton()
+        self.rest_toggle.setCheckable(True)
+        self.rest_toggle.setChecked(app_settings.get_restaurant_mode(self.business_id))
+        self._update_rest_toggle_style()
+        self.rest_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.rest_toggle.setFixedHeight(32)
+        self.rest_toggle.toggled.connect(self._on_rest_toggle)
+        rest_lo.addWidget(self.rest_toggle)
+        cards.addWidget(rest_card)
+
+        cards.addStretch()
+        lo.addLayout(cards)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        self.save_btn = QPushButton(app_settings.tr("Save settings", self.business_id))
+        self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_btn.clicked.connect(self._save)
+        self.save_btn.setStyleSheet(
+            f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:8px;padding:0 16px;height:36px;}}"
+            f"QPushButton:hover{{background:#D03550;}}"
+        )
+        btn_row.addWidget(self.save_btn)
+        lo.addLayout(btn_row)
+
+        lo.addStretch()
+
+    def _update_rest_toggle_style(self):
+        if self.rest_toggle.isChecked():
+            self.rest_toggle.setText("ON")
+            self.rest_toggle.setStyleSheet(
+                f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:8px;font-weight:bold;}}"
+            )
+        else:
+            self.rest_toggle.setText("OFF")
+            self.rest_toggle.setStyleSheet(
+                f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;}}"
+            )
+
+    def _on_rest_toggle(self, checked):
+        self._update_rest_toggle_style()
+
+    def refresh_translations(self):
+        self.title_lbl.setText(
+            f'<span style="color:{TEXT_PRI};font-size:19px;font-weight:500;">'
+            f'{app_settings.tr("Settings", self.business_id)}</span>'
+        )
+        self.lang_lbl.setText(app_settings.tr("Language", self.business_id))
+        self.logo_lbl.setText(app_settings.tr("Logo", self.business_id))
+        self.pick_btn.setText(app_settings.tr("Select logo", self.business_id))
+        self.remove_btn.setText(app_settings.tr("Remove logo", self.business_id))
+        self.shift_lbl.setText(app_settings.tr("Shift started", self.business_id))
+        self.start_btn.setText(app_settings.tr("Start day", self.business_id))
+        self.end_btn.setText(app_settings.tr("End shift", self.business_id))
+        self.save_btn.setText(app_settings.tr("Save settings", self.business_id))
+        self.rest_lbl.setText(app_settings.tr("Restaurant Mode", self.business_id))
+        self._refresh_logo_preview()
+
+    def _shift_text(self):
+        started = app_settings.get_day_started_at(self.business_id)
+        if started and hasattr(started, "strftime"):
+            return started.strftime("%Y-%m-%d %H:%M")
+        if started:
+            return str(started)
+        return "--"
+
+    def _refresh_logo_preview(self):
+        from PyQt6.QtGui import QPixmap
+
+        if self._pending_logo_source:
+            pixmap = QPixmap(self._pending_logo_source)
+        else:
+            stored = None if self._remove_logo else app_settings.get_logo_path(self.business_id)
+            pixmap = QPixmap(resolve_image_path(stored) or "") if stored else QPixmap()
+
+        if pixmap.isNull():
+            self.logo_preview.setText("Logo")
+        else:
+            self.logo_preview.setPixmap(pixmap.scaled(
+                self.logo_preview.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            ))
+
+    def _pick_logo(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            app_settings.tr("Select logo", self.business_id),
+            "",
+            "Images (*.png *.jpg *.jpeg *.bmp *.webp)",
+        )
+        if path:
+            self._pending_logo_source = path
+            self._remove_logo = False
+            self._refresh_logo_preview()
+
+    def _remove_logo_image(self):
+        self._pending_logo_source = None
+        self._remove_logo = True
+        self._refresh_logo_preview()
+
+    def _start_day(self):
+        app_settings.start_day(self.business_id)
+        self.shift_label.setText(self._shift_text())
+
+    def _end_shift(self):
+        app_settings.end_shift(self.business_id)
+        self.shift_label.setText(self._shift_text())
+
+    def _save(self):
+        app_settings.set_language(self.business_id, self.lang_box.currentData())
+        if self._remove_logo:
+            app_settings.clear_logo_path(self.business_id)
+        elif self._pending_logo_source:
+            app_settings.set_logo_path(self.business_id, save_logo_image(self._pending_logo_source))
+        new_rest = self.rest_toggle.isChecked()
+        old_rest = app_settings.get_restaurant_mode(self.business_id)
+        app_settings.set_restaurant_mode(self.business_id, new_rest)
+        self._settings = app_settings.get_settings(self.business_id)
+        self.refresh_translations()
+        if self._on_language_changed:
+            self._on_language_changed()
+        if new_rest != old_rest and self._on_restaurant_mode_changed:
+            self._on_restaurant_mode_changed(new_rest)
+        QMessageBox.information(
+            self,
+            app_settings.tr("Saved", self.business_id),
+            app_settings.tr("Settings updated.", self.business_id),
+        )
+
+
+# ── Sidebar button ─────────────────────────────────────────────────────────────
+
+class _SidebarBtn(QPushButton):
+    _ICONS = {
+        "Home": "🏠", "Reports": "📊", "Stock": "📦",
+        "Bills": "🧾", "Settings": "⚙️", "Log out": "🚪",
+    }
+
+    def __init__(self, label, active=False):
+        super().__init__()
+        self._label_key = label
+        self.setCheckable(True)
+        self.setChecked(active)
+        self.setFixedSize(64, 62)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(label)
+
+        lo = QVBoxLayout(self)
+        lo.setContentsMargins(0, 6, 0, 6)
+        lo.setSpacing(3)
+        lo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self._ico = QLabel(self._ICONS.get(label, "●"))
+        self._ico.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._ico.setFont(QFont("Segoe UI Emoji", 16))
+        self._ico.setStyleSheet("background:transparent;")
+
+        self._txt = QLabel(label)
+        self._txt.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._txt.setFont(QFont("Arial", 8))
+        self._txt.setStyleSheet("background:transparent;")
+
+        lo.addWidget(self._ico)
+        lo.addWidget(self._txt)
+        self._paint()
+        self.toggled.connect(self._paint)
+
+    def set_label_text(self, text):
+        self._txt.setText(text)
+        self.setToolTip(text)
+        self._paint()
+
+    def _paint(self):
+        if self.isChecked():
+            self.setStyleSheet(
+                f"QPushButton{{background:{ACCENT};border-radius:10px;border:none;}}"
+            )
+            for w in (self._ico, self._txt):
+                w.setStyleSheet("color:white;background:transparent;")
+        else:
+            self.setStyleSheet(
+                "QPushButton{background:transparent;border:none;border-radius:10px;}"
+                "QPushButton:hover{background:#2A304A;}"
+            )
+            for w in (self._ico, self._txt):
+                w.setStyleSheet(f"color:{SIDEBAR_FG};background:transparent;")
+
+
+# ── Category pill ──────────────────────────────────────────────────────────────
+
+class _CatBtn(QPushButton):
+    def __init__(self, label, active=False):
+        super().__init__(label)
+        self.setCheckable(True)
+        self.setChecked(active)
+        self.setFixedHeight(30)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._paint()
+        self.toggled.connect(self._paint)
+
+    def _paint(self):
+        if self.isChecked():
+            self.setStyleSheet(
+                f"QPushButton{{background:{ACCENT};color:white;border:none;"
+                "border-radius:15px;padding:0 14px;font-size:12px;}}"
+            )
+        else:
+            self.setStyleSheet(
+                f"QPushButton{{background:{CARD_BG};color:{TEXT_SEC};"
+                f"border:1px solid {BORDER};border-radius:15px;"
+                "padding:0 14px;font-size:12px;}}"
+                f"QPushButton:hover{{background:#F0F2F8;}}"
+            )
+
+
+# ── Product card ───────────────────────────────────────────────────────────────
+
+class _ProductCard(QFrame):
+    def __init__(self, product, on_click):
+        super().__init__()
+        self._product = product
+        self._on_click = on_click
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(168)
+        self._ns = (
+            f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:14px;}}"
+        )
+        self._hs = (
+            f"QFrame{{background:{CARD_BG};border:1px solid {ACCENT};border-radius:14px;}}"
+        )
+        self.setStyleSheet(self._ns)
+
+        lo = QVBoxLayout(self)
+        lo.setContentsMargins(10, 10, 10, 10)
+        lo.setSpacing(5)
+
+        thumb = QFrame()
+        thumb.setFixedHeight(88)
+        thumb.setStyleSheet(f"background:{THUMB_BG};border-radius:10px;border:none;")
+        t_lo = QVBoxLayout(thumb)
+        t_lo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        img_lbl = QLabel()
+        img_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        px = product_pixmap(product.get("image_path"), size=72) if product.get("image_path") else None
+        if px and not px.isNull():
+            img_lbl.setPixmap(px)
+        else:
+            img_lbl.setText("📦")
+            img_lbl.setFont(QFont("Segoe UI Emoji", 26))
+        img_lbl.setStyleSheet("background:transparent;")
+        t_lo.addWidget(img_lbl)
+        lo.addWidget(thumb)
+
+        stock = product.get("stock", 0)
+        lo.addWidget(_lbl(
+            "Out of stock" if stock == 0 else f"Stock: {stock}",
+            size=10,
+            color="#D03550" if stock == 0 else TEXT_SEC,
+        ))
+
+        name = QLabel(product["name"])
+        name.setFont(QFont("Arial", 11, QFont.Weight.Medium))
+        name.setStyleSheet(f"color:{TEXT_PRI};background:transparent;")
+        lo.addWidget(name)
+
+        lo.addWidget(_lbl(f"{float(product['price']):.3f} {CURRENCY}", 11, color=ACCENT))
+
+    def enterEvent(self, e):
+        self.setStyleSheet(self._hs)
+
+    def leaveEvent(self, e):
+        self.setStyleSheet(self._ns)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._on_click(self._product)
+        super().mousePressEvent(e)
+
+
+# ── Cart row ───────────────────────────────────────────────────────────────────
+
+class _CartRow(QFrame):
+    def __init__(self, item, on_inc, on_dec, on_remove):
+        super().__init__()
+        self.setStyleSheet("background:transparent;border:none;")
+
+        lo = QHBoxLayout(self)
+        lo.setContentsMargins(0, 0, 0, 0)
+        lo.setSpacing(8)
+
+        thumb = QFrame()
+        thumb.setFixedSize(42, 42)
+        thumb.setStyleSheet(f"background:{THUMB_BG};border-radius:10px;border:none;")
+        t_lo = QVBoxLayout(thumb)
+        t_lo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ico = QLabel("📦")
+        ico.setFont(QFont("Segoe UI Emoji", 14))
+        ico.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ico.setStyleSheet("background:transparent;")
+        t_lo.addWidget(ico)
+        lo.addWidget(thumb)
+
+        info = QVBoxLayout()
+        info.setSpacing(1)
+        n = QLabel(item["name"])
+        n.setFont(QFont("Arial", 12, QFont.Weight.Medium))
+        n.setStyleSheet(f"color:{TEXT_PRI};")
+        p = QLabel(f"{item['unit_price']:.3f} {CURRENCY}")
+        p.setFont(QFont("Arial", 11))
+        p.setStyleSheet(f"color:{TEXT_SEC};")
+        info.addWidget(n)
+        info.addWidget(p)
+        lo.addLayout(info, stretch=1)
+
+        right = QVBoxLayout()
+        right.setSpacing(3)
+        right.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+        qty_row = QHBoxLayout()
+        qty_row.setSpacing(5)
+
+        def _qty_btn(txt, slot):
+            b = QPushButton(txt)
+            b.setFixedSize(22, 22)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet(
+                f"QPushButton{{background:none;border:1px solid {BORDER};"
+                f"border-radius:11px;font-size:14px;color:{TEXT_SEC};}}"
+                f"QPushButton:hover{{border-color:{ACCENT};color:{ACCENT};}}"
+            )
+            b.clicked.connect(slot)
+            return b
+
+        qty_lbl = QLabel(str(item["quantity"]))
+        qty_lbl.setFont(QFont("Arial", 12, QFont.Weight.Medium))
+        qty_lbl.setStyleSheet(f"color:{TEXT_PRI};")
+        qty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        qty_lbl.setFixedWidth(18)
+
+        qty_row.addWidget(_qty_btn("−", on_dec))
+        qty_row.addWidget(qty_lbl)
+        qty_row.addWidget(_qty_btn("+", on_inc))
+
+        rm = QPushButton("✕")
+        rm.setFixedSize(20, 20)
+        rm.setCursor(Qt.CursorShape.PointingHandCursor)
+        rm.setStyleSheet(
+            f"QPushButton{{background:#FFE8EB;color:{ACCENT};"
+            "border:none;border-radius:10px;font-size:10px;}}"
+            f"QPushButton:hover{{background:{ACCENT};color:white;}}"
+        )
+        rm.clicked.connect(on_remove)
+        qty_row.addWidget(rm)
+
+        sub = QLabel(f"{item['subtotal']:.3f}")
+        sub.setFont(QFont("Arial", 13, QFont.Weight.Medium))
+        sub.setStyleSheet(f"color:{TEXT_PRI};")
+        sub.setAlignment(Qt.AlignmentFlag.AlignRight)
+
+        right.addLayout(qty_row)
+        right.addWidget(sub)
+        lo.addLayout(right)
+
+
+# ── CashierPage ────────────────────────────────────────────────────────────────
+
+class CashierPage(QWidget):
+
+    def __init__(self, business_id, cashier_id, on_language_changed=None, on_restaurant_mode_changed=None, parent=None):
+        super().__init__(parent)
+        self.business_id   = business_id
+        self.cashier_id    = cashier_id
+        self._on_language_changed = on_language_changed
+        self._on_restaurant_mode_changed = on_restaurant_mode_changed
+        self.cart          = []
+        self._all_products = []
+        self._active_cat   = None
+        self._sidebar_buttons = {}
+        self._page_indexes = {}
+
+        self._build_ui()
+        self.load_products()
+        QShortcut(QKeySequence("F2"), self, self.search_input.setFocus)
+
+    def _build_ui(self):
+        self.setStyleSheet(f"background:{PAGE_BG};")
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._mk_sidebar())
+
+        self._pages = QStackedWidget()
+        self._home_page = QWidget()
+        home_root = QHBoxLayout(self._home_page)
+        home_root.setContentsMargins(0, 0, 0, 0)
+        home_root.setSpacing(0)
+        home_root.addLayout(self._mk_main(), stretch=1)
+        home_root.addWidget(self._mk_order_panel())
+
+        self._add_page("Home", self._home_page)
+        self._reports_page = ReportsPage(self.business_id)
+        self._stock_page = StockPage(self.business_id)
+        self._bills_page = BillsPage(self.business_id)
+        self._settings_page = _SettingsPage(
+            self.business_id, self.cashier_id,
+            on_language_changed=self._language_changed,
+            on_restaurant_mode_changed=self._on_restaurant_mode_changed,
+        )
+        self._add_page("Reports", self._reports_page)
+        self._add_page("Stock", self._stock_page)
+        self._add_page("Bills", self._bills_page)
+        self._add_page("Settings", self._settings_page)
+
+        root.addWidget(self._pages, stretch=1)
+
+        self._switch_section("Home")
+        self.refresh_translations()
+
+    def _language_changed(self):
+        self.refresh_translations()
+        if self._on_language_changed:
+            self._on_language_changed()
+
+    def _mk_sidebar(self):
+        w = QFrame()
+        w.setFixedWidth(80)
+        w.setStyleSheet(f"background:{SIDEBAR_BG};border:none;")
+        lo = QVBoxLayout(w)
+        lo.setContentsMargins(8, 16, 8, 16)
+        lo.setSpacing(4)
+        lo.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+
+        logo = QLabel("POS")
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo.setFixedSize(42, 42)
+        logo.setFont(QFont("Arial", 11, QFont.Weight.Bold))
+        logo.setStyleSheet(f"background:{ACCENT};color:white;border-radius:11px;")
+        lo.addWidget(logo, alignment=Qt.AlignmentFlag.AlignHCenter)
+        lo.addSpacing(10)
+
+        grp = QButtonGroup(self)
+        grp.setExclusive(True)
+        for label, active in [
+            ("Home", True), ("Reports", False), ("Stock", False),
+            ("Bills", False), ("Settings", False),
+        ]:
+            btn = _SidebarBtn(label, active)
+            grp.addButton(btn)
+            btn.toggled.connect(lambda checked, name=label: checked and self._switch_section(name))
+            self._sidebar_buttons[label] = btn
+            lo.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+        lo.addStretch()
+        self.logout_btn = _SidebarBtn("Log out")
+        lo.addWidget(self.logout_btn, alignment=Qt.AlignmentFlag.AlignHCenter)
+        return w
+
+    def _add_page(self, name, widget):
+        self._page_indexes[name] = self._pages.addWidget(widget)
+
+    def _switch_section(self, name):
+        index = self._page_indexes.get(name)
+        if index is None:
+            return
+        self._pages.setCurrentIndex(index)
+        for label, btn in self._sidebar_buttons.items():
+            btn.setChecked(label == name)
+        if name == "Home":
+            self.search_input.setFocus()
+            self._refresh_day_status()
+
+    def _mk_main(self):
+        lo = QVBoxLayout()
+        lo.setContentsMargins(20, 16, 12, 16)
+        lo.setSpacing(0)
+
+        top = QHBoxLayout()
+        self.catalog_lbl = QLabel(
+            f'<span style="color:{TEXT_PRI};font-size:17px;font-weight:500;">{app_settings.tr("Product Catalog", self.business_id)}</span>'
+        )
+        top.addWidget(self.catalog_lbl)
+        top.addStretch()
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText(app_settings.tr("Search or scan barcode…  (F2)", self.business_id))
+        self.search_input.setFixedSize(230, 36)
+        self.search_input.setStyleSheet(
+            f"QLineEdit{{background:{CARD_BG};border:1px solid {BORDER};"
+            f"border-radius:8px;padding:0 12px;font-size:13px;color:{TEXT_PRI};}}"
+            "QLineEdit:focus{border-color:#C0C4D0;}"
+        )
+        top.addWidget(self.search_input)
+        lo.addLayout(top)
+        self.day_status_lbl = _lbl("--", 11, color=TEXT_SEC)
+        self.btn_start_day = QPushButton(app_settings.tr("Start day", self.business_id))
+        self.btn_start_day.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_start_day.setFixedHeight(30)
+        self.btn_start_day.setStyleSheet(
+            f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:8px;padding:0 12px;}}"
+            f"QPushButton:hover{{background:#D03550;}}"
+        )
+        self.btn_start_day.clicked.connect(self._start_day_from_home)
+        self.btn_end_shift = QPushButton(app_settings.tr("End shift", self.business_id))
+        self.btn_end_shift.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_end_shift.setFixedHeight(30)
+        self.btn_end_shift.setStyleSheet(
+            f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;}}"
+        )
+        self.btn_end_shift.clicked.connect(self._end_shift_from_home)
+        status_row = QHBoxLayout()
+        status_row.addWidget(self.day_status_lbl)
+        status_row.addStretch()
+        status_row.addWidget(self.btn_start_day)
+        status_row.addWidget(self.btn_end_shift)
+        lo.addLayout(status_row)
+        lo.addSpacing(14)
+
+        cat_scroll = QScrollArea()
+        cat_scroll.setFixedHeight(40)
+        cat_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        cat_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        cat_scroll.setStyleSheet("background:transparent;border:none;")
+        cat_scroll.setWidgetResizable(True)
+        self._cat_container = QWidget()
+        self._cat_container.setStyleSheet("background:transparent;")
+        self._cat_lo = QHBoxLayout(self._cat_container)
+        self._cat_lo.setContentsMargins(0, 0, 0, 0)
+        self._cat_lo.setSpacing(8)
+        self._cat_lo.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        cat_scroll.setWidget(self._cat_container)
+        lo.addWidget(cat_scroll)
+        lo.addSpacing(14)
+
+        sec = QHBoxLayout()
+        self.choose_lbl = QLabel(
+            f'<span style="color:{TEXT_PRI};font-size:14px;font-weight:500;">{app_settings.tr("Choose Product", self.business_id)}</span>'
+        )
+        sec.addWidget(self.choose_lbl)
+        sec.addStretch()
+        self.sort_lbl = _lbl(app_settings.tr("Sort by name", self.business_id), 12, color=TEXT_SEC)
+        sec.addWidget(self.sort_lbl)
+        lo.addLayout(sec)
+        lo.addSpacing(10)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("background:transparent;border:none;")
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._grid_widget = QWidget()
+        self._grid_widget.setStyleSheet("background:transparent;")
+        self._grid_lo = QGridLayout(self._grid_widget)
+        self._grid_lo.setContentsMargins(0, 0, 4, 8)
+        self._grid_lo.setSpacing(10)
+        scroll.setWidget(self._grid_widget)
+        lo.addWidget(scroll, stretch=1)
+
+        self._timer = QTimer()
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._do_search)
+        self.search_input.textChanged.connect(lambda: self._timer.start(280))
+        self.search_input.returnPressed.connect(self._handle_search_submit)
+
+        return lo
+
+    def _mk_order_panel(self):
+        panel = QFrame()
+        panel.setFixedWidth(272)
+        panel.setStyleSheet(
+            f"QFrame{{background:{CARD_BG};border:none;border-left:1px solid {BORDER};}}"
+        )
+        lo = QVBoxLayout(panel)
+        lo.setContentsMargins(16, 16, 16, 16)
+        lo.setSpacing(0)
+
+        hdr = QHBoxLayout()
+        self.order_hdr_lbl = _lbl(app_settings.tr("Current Order", self.business_id), 15, bold=True)
+        hdr.addWidget(self.order_hdr_lbl)
+        hdr.addStretch()
+        self.clear_btn = QPushButton(app_settings.tr("Clear all", self.business_id))
+        clr = self.clear_btn
+        clr.setStyleSheet(
+            f"QPushButton{{background:none;border:none;color:{ACCENT};font-size:11px;padding:0;}}"
+            "QPushButton:hover{text-decoration:underline;}"
+        )
+        clr.setCursor(Qt.CursorShape.PointingHandCursor)
+        clr.clicked.connect(self.clear_cart)
+        hdr.addWidget(clr)
+        lo.addLayout(hdr)
+        lo.addSpacing(14)
+
+        cart_scroll = QScrollArea()
+        cart_scroll.setWidgetResizable(True)
+        cart_scroll.setStyleSheet("background:transparent;border:none;")
+        self._cart_widget = QWidget()
+        self._cart_widget.setStyleSheet("background:transparent;")
+        self._cart_lo = QVBoxLayout(self._cart_widget)
+        self._cart_lo.setContentsMargins(0, 0, 0, 0)
+        self._cart_lo.setSpacing(10)
+        self._cart_lo.setAlignment(Qt.AlignmentFlag.AlignTop)
+        cart_scroll.setWidget(self._cart_widget)
+        lo.addWidget(cart_scroll, stretch=1)
+
+        lo.addWidget(_hline())
+
+        self.lbl_sub = _lbl(f"0.000 {CURRENCY}", 13)
+        self.lbl_tax = _lbl(f"0.000 {CURRENCY}", 13)
+        self.sub_total_lbl = _lbl(app_settings.tr("Sub Total", self.business_id), 13, color=TEXT_SEC)
+        self.tax_lbl = _lbl(f"{app_settings.tr('Tax', self.business_id)} ({TAX_RATE*100:.0f}%)", 13, color=TEXT_SEC)
+        for label_txt, val_lbl in [
+            (self.sub_total_lbl, self.lbl_sub),
+            (self.tax_lbl, self.lbl_tax),
+        ]:
+            row = QHBoxLayout()
+            row.addWidget(label_txt)
+            row.addStretch()
+            row.addWidget(val_lbl)
+            lo.addLayout(row)
+            lo.addSpacing(4)
+
+        lo.addSpacing(10)
+        self.btn_pay = QPushButton(app_settings.tr("Pay Now", self.business_id))
+        self.btn_pay.setFixedHeight(50)
+        self.btn_pay.setFont(QFont("Arial", 14, QFont.Weight.Medium))
+        self.btn_pay.setEnabled(False)
+        self.btn_pay.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_pay.setStyleSheet(
+            f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:12px;}}"
+            f"QPushButton:hover{{background:#D03550;}}"
+            "QPushButton:disabled{background:#CCCCCC;color:#999999;}"
+        )
+        self.btn_pay.clicked.connect(self._open_payment)
+        lo.addWidget(self.btn_pay)
+        self._refresh_day_status()
+        return panel
+
+    def refresh_translations(self):
+        self.catalog_lbl.setText(
+            f'<span style="color:{TEXT_PRI};font-size:17px;font-weight:500;">{app_settings.tr("Product Catalog", self.business_id)}</span>'
+        )
+        self.search_input.setPlaceholderText(app_settings.tr("Search or scan barcode…  (F2)", self.business_id))
+        self.btn_start_day.setText(app_settings.tr("Start day", self.business_id))
+        self.btn_end_shift.setText(app_settings.tr("End shift", self.business_id))
+        self.choose_lbl.setText(
+            f'<span style="color:{TEXT_PRI};font-size:14px;font-weight:500;">{app_settings.tr("Choose Product", self.business_id)}</span>'
+        )
+        self.sort_lbl.setText(app_settings.tr("Sort by name", self.business_id))
+        self.order_hdr_lbl.setText(app_settings.tr("Current Order", self.business_id))
+        self.clear_btn.setText(app_settings.tr("Clear all", self.business_id))
+        self.sub_total_lbl.setText(app_settings.tr("Sub Total", self.business_id))
+        self.tax_lbl.setText(f"{app_settings.tr('Tax', self.business_id)} ({TAX_RATE*100:.0f}%)")
+        self.btn_pay.setText(app_settings.tr("Pay Now", self.business_id))
+        for key, btn in self._sidebar_buttons.items():
+            btn.set_label_text(app_settings.tr(key, self.business_id))
+        self.logout_btn.set_label_text(app_settings.tr("Log out", self.business_id))
+        for page in (self._reports_page, self._stock_page, self._bills_page, self._settings_page):
+            if hasattr(page, "refresh_translations"):
+                page.refresh_translations()
+        self._refresh_day_status()
+
+    def _refresh_day_status(self):
+        started = app_settings.get_day_started_at(self.business_id)
+        if started and hasattr(started, "strftime"):
+            text = f"{app_settings.tr('Shift started', self.business_id)}: {started.strftime('%Y-%m-%d %H:%M')}"
+        elif started:
+            text = f"{app_settings.tr('Shift started', self.business_id)}: {started}"
+        else:
+            text = f"{app_settings.tr('Shift started', self.business_id)}: --"
+        if hasattr(self, 'day_status_lbl'):
+            self.day_status_lbl.setText(text)
+
+    def _start_day_from_home(self):
+        app_settings.start_day(self.business_id)
+        self._refresh_day_status()
+        QMessageBox.information(
+            self,
+            app_settings.tr("Day started", self.business_id),
+            app_settings.tr("Shift start saved.", self.business_id),
+        )
+
+    def _end_shift_from_home(self):
+        app_settings.end_shift(self.business_id)
+        self._refresh_day_status()
+        QMessageBox.information(
+            self,
+            app_settings.tr("Shift ended", self.business_id),
+            app_settings.tr("Shift ended", self.business_id),
+        )
+
+    # ── Data ───────────────────────────────────────────────────────────────────
+
+    def load_products(self):
+        self._all_products = product_core.get_all(self.business_id)
+        self._build_categories(self._all_products)
+        self._render_grid(self._all_products)
+
+    def _build_categories(self, data):
+        while self._cat_lo.count():
+            item = self._cat_lo.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        cats = sorted({p.get("category") or "Other" for p in data})
+        all_btn = _CatBtn("All", active=True)
+        all_btn.clicked.connect(lambda: self._set_cat(None, all_btn))
+        self._cat_lo.addWidget(all_btn)
+
+        for cat in cats:
+            b = _CatBtn(cat)
+            b.clicked.connect(lambda _, c=cat, btn=b: self._set_cat(c, btn))
+            self._cat_lo.addWidget(b)
+        self._cat_lo.addStretch()
+
+    def _set_cat(self, cat, btn):
+        self._active_cat = cat
+        for i in range(self._cat_lo.count()):
+            w = self._cat_lo.itemAt(i).widget()
+            if isinstance(w, _CatBtn):
+                w.setChecked(w is btn)
+        self._do_search()
+
+    def _do_search(self):
+        q = self.search_input.text().strip()
+
+        if q and self._handle_barcode_entry(q):
+            return
+
+        data = product_core.search(q, self.business_id) if q else list(self._all_products)
+        if self._active_cat:
+            data = [p for p in data if (p.get("category") or "Other") == self._active_cat]
+        self._render_grid(data)
+
+    def _handle_search_submit(self):
+        code = self.search_input.text().strip()
+        if not code:
+            self._do_search()
+            return
+
+        if self._handle_barcode_entry(code):
+            return
+
+        self._do_search()
+
+    def _handle_barcode_entry(self, code):
+        product = product_core.get_by_barcode(code)
+        if not product or product.get("business_id") != self.business_id:
+            return False
+
+        self._add_to_cart(product)
+        self.search_input.clear()
+        self.search_input.setFocus()
+        return True
+
+    def _render_grid(self, data):
+        while self._grid_lo.count():
+            item = self._grid_lo.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        COLS = 4
+        for idx, p in enumerate(data):
+            self._grid_lo.addWidget(_ProductCard(p, self._add_to_cart), idx // COLS, idx % COLS)
+
+        rem = len(data) % COLS
+        if rem:
+            for i in range(COLS - rem):
+                sp = QWidget()
+                sp.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                self._grid_lo.addWidget(sp, len(data) // COLS, rem + i)
+
+    # ── Cart ───────────────────────────────────────────────────────────────────
+
+    def _add_to_cart(self, product):
+        for item in self.cart:
+            if item["product_id"] == product["id"]:
+                item["quantity"] += 1
+                item["subtotal"] = round(item["quantity"] * item["unit_price"], 3)
+                self._refresh_cart()
+                return
+        self.cart.append({
+            "product_id": product["id"],
+            "name":       product["name"],
+            "image_path": product.get("image_path"),
+            "quantity":   1,
+            "unit_price": float(product["price"]),
+            "subtotal":   float(product["price"]),
+        })
+        self._refresh_cart()
+
+    def _inc(self, idx):
+        if 0 <= idx < len(self.cart):
+            self.cart[idx]["quantity"] += 1
+            self.cart[idx]["subtotal"] = round(
+                self.cart[idx]["quantity"] * self.cart[idx]["unit_price"], 3
+            )
+            self._refresh_cart()
+
+    def _dec(self, idx):
+        if 0 <= idx < len(self.cart):
+            if self.cart[idx]["quantity"] > 1:
+                self.cart[idx]["quantity"] -= 1
+                self.cart[idx]["subtotal"] = round(
+                    self.cart[idx]["quantity"] * self.cart[idx]["unit_price"], 3
+                )
+            else:
+                self.cart.pop(idx)
+            self._refresh_cart()
+
+    def _remove(self, idx):
+        if 0 <= idx < len(self.cart):
+            self.cart.pop(idx)
+            self._refresh_cart()
+
+    def _refresh_cart(self):
+        while self._cart_lo.count():
+            item = self._cart_lo.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        for idx, item in enumerate(self.cart):
+            self._cart_lo.addWidget(_CartRow(
+                item,
+                on_inc=lambda i=idx: self._inc(i),
+                on_dec=lambda i=idx: self._dec(i),
+                on_remove=lambda i=idx: self._remove(i),
+            ))
+            if idx < len(self.cart) - 1:
+                self._cart_lo.addWidget(_hline())
+
+        subtotal = sum(i["subtotal"] for i in self.cart)
+        tax = round(subtotal * TAX_RATE, 3)
+        self.lbl_sub.setText(f"{subtotal:.3f} {CURRENCY}")
+        self.lbl_tax.setText(f"{tax:.3f} {CURRENCY}")
+        self.btn_pay.setEnabled(bool(self.cart))
+
+    def clear_cart(self):
+        self.cart.clear()
+        self._refresh_cart()
+
+    def _open_payment(self):
+        subtotal = sum(i["subtotal"] for i in self.cart)
+        tax      = round(subtotal * TAX_RATE, 3)
+        total    = round(subtotal + tax, 3)
+        dialog = PaymentDialog(total=total, parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            result = dialog.result_data
+            sale_data = {
+                "business_id":    self.business_id,
+                "cashier_id":     self.cashier_id,
+                "items":          self.cart,
+                "total":          total,
+                "tax":            tax,
+                "discount":       0,
+                "payment_method": result["method"],
+                "cash_given":     result.get("cash_given"),
+                "change_due":     result.get("change_due"),
+            }
+            try:
+                sale_id = sales_core.create(sale_data)
+                try:
+                    print_sale_receipt(self.business_id, sale_id, sale_data)
+                except Exception as print_error:
+                    QMessageBox.warning(
+                        self,
+                        "Print warning",
+                        f"Sale saved, but the receipt could not be printed:\n{print_error}",
+                    )
+                self.clear_cart()
+                QMessageBox.information(
+                    self, "Done",
+                    f"Sale #{sale_id} recorded.\n"
+                    + (f"Change: {result.get('change_due', 0):.3f} {CURRENCY}"
+                       if result["method"] == "cash" else "")
+                )
+            except Exception as e:
+                QMessageBox.critical(self, "Error", str(e))
