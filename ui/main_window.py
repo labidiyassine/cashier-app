@@ -156,6 +156,9 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentIndex(index)
         for i, btn in enumerate(self._nav_buttons.values()):
             btn.setChecked(i == index)
+        cashier_page = getattr(self, "_cashier_page", None)
+        if cashier_page is not None and self._pages.currentWidget() is cashier_page:
+            cashier_page.load_products()
 
     def _make_cashier_page(self):
         page = CashierPage(

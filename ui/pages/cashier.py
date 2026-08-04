@@ -1,7 +1,7 @@
 from PyQt6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QLineEdit,
     QPushButton, QLabel, QScrollArea, QGridLayout,
-    QFrame, QMessageBox, QDialog, QSizePolicy,
+    QFrame, QMessageBox, QDialog, QSizePolicy, QDoubleSpinBox, QCheckBox,
     QButtonGroup, QStackedWidget, QComboBox, QFileDialog,
 )
 from PyQt6.QtCore import Qt, QTimer
@@ -10,7 +10,8 @@ from PyQt6.QtGui import QFont, QKeySequence, QShortcut
 from core import app_settings
 from core import products as product_core
 from core import sales as sales_core
-from config.settings import CURRENCY, TAX_RATE
+from config.settings import CURRENCY, TAX_RATE as DEFAULT_TAX_RATE
+from core.app_settings import get_tax
 from ui.pages.reports import ReportsPage
 from ui.pages.stock import StockPage
 from ui.pages.bills import BillsPage
@@ -120,7 +121,7 @@ class _SettingsPage(QWidget):
         self.remove_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove_btn.clicked.connect(self._remove_logo_image)
         self.remove_btn.setStyleSheet(
-            f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;height:32px;}}"
+            f"QPushButton{{background:transparent;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;height:32px;}}"
         )
         logo_btns.addWidget(self.pick_btn)
         logo_btns.addWidget(self.remove_btn)
@@ -148,7 +149,7 @@ class _SettingsPage(QWidget):
         self.end_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.end_btn.clicked.connect(self._end_shift)
         self.end_btn.setStyleSheet(
-            f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;height:32px;}}"
+            f"QPushButton{{background:transparent;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;height:32px;}}"
         )
         shift_lo.addWidget(self.end_btn)
         cards.addWidget(shift_card)
@@ -170,6 +171,35 @@ class _SettingsPage(QWidget):
         self.rest_toggle.toggled.connect(self._on_rest_toggle)
         rest_lo.addWidget(self.rest_toggle)
         cards.addWidget(rest_card)
+
+        # Tax card
+        tax_card = QFrame()
+        tax_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
+        tax_lo = QVBoxLayout(tax_card)
+        tax_lo.setContentsMargins(16, 12, 16, 12)
+        tax_lo.setSpacing(6)
+        self.tax_lbl = _lbl(app_settings.tr("Tax", self.business_id), 11, color=TEXT_SEC)
+        tax_lo.addWidget(self.tax_lbl)
+        # Enable/disable tax checkbox
+        current_tax = app_settings.get_tax(self.business_id) or 0.0
+        self.tax_enabled = QCheckBox(app_settings.tr("Enable Tax", self.business_id))
+        self.tax_enabled.setChecked(bool(float(current_tax) > 0))
+        self.tax_enabled.toggled.connect(lambda v: self.tax_input.setEnabled(v))
+        tax_lo.addWidget(self.tax_enabled)
+        self.tax_input = QDoubleSpinBox()
+        self.tax_input.setRange(0, 100)
+        self.tax_input.setDecimals(3)
+        self.tax_input.setSuffix('%')
+        try:
+            self.tax_input.setValue(round(float(current_tax) * 100, 3))
+        except Exception:
+            self.tax_input.setValue(0.0)
+        self.tax_input.setEnabled(self.tax_enabled.isChecked())
+        self.tax_input.setStyleSheet(
+            f"QDoubleSpinBox{{background:{CARD_BG};border:1px solid {BORDER};border-radius:8px; padding:6px 10px;color:{TEXT_PRI};}}"
+        )
+        tax_lo.addWidget(self.tax_input)
+        cards.addWidget(tax_card)
 
         cards.addStretch()
         lo.addLayout(cards)
@@ -197,7 +227,7 @@ class _SettingsPage(QWidget):
         else:
             self.rest_toggle.setText("OFF")
             self.rest_toggle.setStyleSheet(
-                f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;}}"
+                f"QPushButton{{background:transparent;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;}}"
             )
 
     def _on_rest_toggle(self, checked):
@@ -217,6 +247,22 @@ class _SettingsPage(QWidget):
         self.end_btn.setText(app_settings.tr("End shift", self.business_id))
         self.save_btn.setText(app_settings.tr("Save settings", self.business_id))
         self.rest_lbl.setText(app_settings.tr("Restaurant Mode", self.business_id))
+        self.tax_lbl.setText(app_settings.tr("Tax", self.business_id))
+        # update tax input from settings
+        try:
+            current = float(app_settings.get_tax(self.business_id) or 0.0)
+            self.tax_enabled.setChecked(current > 0)
+            self.tax_input.setValue(round(current * 100, 3))
+            self.tax_input.setEnabled(self.tax_enabled.isChecked())
+        except Exception:
+            self.tax_enabled.setChecked(False)
+            self.tax_input.setValue(0.0)
+            self.tax_input.setEnabled(False)
+        # update checkbox translation
+        try:
+            self.tax_enabled.setText(app_settings.tr("Enable Tax", self.business_id))
+        except Exception:
+            pass
         self._refresh_logo_preview()
 
     def _shift_text(self):
@@ -279,17 +325,23 @@ class _SettingsPage(QWidget):
         new_rest = self.rest_toggle.isChecked()
         old_rest = app_settings.get_restaurant_mode(self.business_id)
         app_settings.set_restaurant_mode(self.business_id, new_rest)
+        # Save tax setting (percent -> ratio) BEFORE refreshing other pages
+        try:
+            if hasattr(self, 'tax_enabled') and not self.tax_enabled.isChecked():
+                app_settings.set_tax(self.business_id, 0.0)
+            else:
+                tax_percent = float(self.tax_input.value())
+                app_settings.set_tax(self.business_id, tax_percent / 100.0)
+        except Exception:
+            pass
         self._settings = app_settings.get_settings(self.business_id)
         self.refresh_translations()
         if self._on_language_changed:
             self._on_language_changed()
         if new_rest != old_rest and self._on_restaurant_mode_changed:
             self._on_restaurant_mode_changed(new_rest)
-        QMessageBox.information(
-            self,
-            app_settings.tr("Saved", self.business_id),
-            app_settings.tr("Settings updated.", self.business_id),
-        )
+        from ui.dialogs.styled_message import information as styled_info
+        styled_info(self, app_settings.tr("Saved", self.business_id), app_settings.tr("Settings updated.", self.business_id))
 
 
 # ── Sidebar button ─────────────────────────────────────────────────────────────
@@ -488,7 +540,7 @@ class _CartRow(QFrame):
             b.setFixedSize(22, 22)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet(
-                f"QPushButton{{background:none;border:1px solid {BORDER};"
+                f"QPushButton{{background:transparent;border:1px solid {BORDER};"
                 f"border-radius:11px;font-size:14px;color:{TEXT_SEC};}}"
                 f"QPushButton:hover{{border-color:{ACCENT};color:{ACCENT};}}"
             )
@@ -667,7 +719,7 @@ class CashierPage(QWidget):
         self.btn_end_shift.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_end_shift.setFixedHeight(30)
         self.btn_end_shift.setStyleSheet(
-            f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;}}"
+            f"QPushButton{{background:transparent;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;}}"
         )
         self.btn_end_shift.clicked.connect(self._end_shift_from_home)
         status_row = QHBoxLayout()
@@ -742,7 +794,7 @@ class CashierPage(QWidget):
         self.clear_btn = QPushButton(app_settings.tr("Clear all", self.business_id))
         clr = self.clear_btn
         clr.setStyleSheet(
-            f"QPushButton{{background:none;border:none;color:{ACCENT};font-size:11px;padding:0;}}"
+            f"QPushButton{{background:transparent;border:none;color:{ACCENT};font-size:11px;padding:0;}}"
             "QPushButton:hover{text-decoration:underline;}"
         )
         clr.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -768,7 +820,11 @@ class CashierPage(QWidget):
         self.lbl_sub = _lbl(f"0.000 {CURRENCY}", 13)
         self.lbl_tax = _lbl(f"0.000 {CURRENCY}", 13)
         self.sub_total_lbl = _lbl(app_settings.tr("Sub Total", self.business_id), 13, color=TEXT_SEC)
-        self.tax_lbl = _lbl(f"{app_settings.tr('Tax', self.business_id)} ({TAX_RATE*100:.0f}%)", 13, color=TEXT_SEC)
+        tax_rate = get_tax(self.business_id)
+        # if get_tax() somehow returned None, fall back to default
+        if tax_rate is None:
+            tax_rate = DEFAULT_TAX_RATE
+        self.tax_lbl = _lbl(f"{app_settings.tr('Tax', self.business_id)} ({tax_rate*100:.0f}%)", 13, color=TEXT_SEC)
         for label_txt, val_lbl in [
             (self.sub_total_lbl, self.lbl_sub),
             (self.tax_lbl, self.lbl_tax),
@@ -810,7 +866,10 @@ class CashierPage(QWidget):
         self.order_hdr_lbl.setText(app_settings.tr("Current Order", self.business_id))
         self.clear_btn.setText(app_settings.tr("Clear all", self.business_id))
         self.sub_total_lbl.setText(app_settings.tr("Sub Total", self.business_id))
-        self.tax_lbl.setText(f"{app_settings.tr('Tax', self.business_id)} ({TAX_RATE*100:.0f}%)")
+        tax_rate = get_tax(self.business_id)
+        if tax_rate is None:
+            tax_rate = DEFAULT_TAX_RATE
+        self.tax_lbl.setText(f"{app_settings.tr('Tax', self.business_id)} ({tax_rate*100:.0f}%)")
         self.btn_pay.setText(app_settings.tr("Pay Now", self.business_id))
         for key, btn in self._sidebar_buttons.items():
             btn.set_label_text(app_settings.tr(key, self.business_id))
@@ -834,20 +893,14 @@ class CashierPage(QWidget):
     def _start_day_from_home(self):
         app_settings.start_day(self.business_id)
         self._refresh_day_status()
-        QMessageBox.information(
-            self,
-            app_settings.tr("Day started", self.business_id),
-            app_settings.tr("Shift start saved.", self.business_id),
-        )
+        from ui.dialogs.styled_message import information as styled_info
+        styled_info(self, app_settings.tr("Day started", self.business_id), app_settings.tr("Shift start saved.", self.business_id))
 
     def _end_shift_from_home(self):
         app_settings.end_shift(self.business_id)
         self._refresh_day_status()
-        QMessageBox.information(
-            self,
-            app_settings.tr("Shift ended", self.business_id),
-            app_settings.tr("Shift ended", self.business_id),
-        )
+        from ui.dialogs.styled_message import information as styled_info
+        styled_info(self, app_settings.tr("Shift ended", self.business_id), app_settings.tr("Shift ended", self.business_id))
 
     # ── Data ───────────────────────────────────────────────────────────────────
 
@@ -990,7 +1043,10 @@ class CashierPage(QWidget):
                 self._cart_lo.addWidget(_hline())
 
         subtotal = sum(i["subtotal"] for i in self.cart)
-        tax = round(subtotal * TAX_RATE, 3)
+        tax_rate = get_tax(self.business_id)
+        if tax_rate is None:
+            tax_rate = DEFAULT_TAX_RATE
+        tax = round(subtotal * tax_rate, 3)
         self.lbl_sub.setText(f"{subtotal:.3f} {CURRENCY}")
         self.lbl_tax.setText(f"{tax:.3f} {CURRENCY}")
         self.btn_pay.setEnabled(bool(self.cart))
@@ -1001,7 +1057,10 @@ class CashierPage(QWidget):
 
     def _open_payment(self):
         subtotal = sum(i["subtotal"] for i in self.cart)
-        tax      = round(subtotal * TAX_RATE, 3)
+        tax_rate = get_tax(self.business_id)
+        if tax_rate is None:
+            tax_rate = DEFAULT_TAX_RATE
+        tax      = round(subtotal * tax_rate, 3)
         total    = round(subtotal + tax, 3)
         dialog = PaymentDialog(total=total, parent=self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -1022,17 +1081,43 @@ class CashierPage(QWidget):
                 try:
                     print_sale_receipt(self.business_id, sale_id, sale_data)
                 except Exception as print_error:
-                    QMessageBox.warning(
+                    from ui.dialogs.styled_message import warning as styled_warning
+                    styled_warning(
                         self,
                         "Print warning",
                         f"Sale saved, but the receipt could not be printed:\n{print_error}",
                     )
+                # Refresh UI and data: update product grid, stock, reports and bills
+                try:
+                    # reload products so updated stock is shown in the cashier grid
+                    self.load_products()
+                except Exception:
+                    pass
+                try:
+                    # refresh other dashboard pages that show sales/stock
+                    if hasattr(self, '_stock_page') and getattr(self, '_stock_page') is not None:
+                        self._stock_page.refresh()
+                except Exception:
+                    pass
+                try:
+                    if hasattr(self, '_reports_page') and getattr(self, '_reports_page') is not None:
+                        self._reports_page.refresh()
+                except Exception:
+                    pass
+                try:
+                    if hasattr(self, '_bills_page') and getattr(self, '_bills_page') is not None:
+                        self._bills_page.refresh()
+                except Exception:
+                    pass
+
                 self.clear_cart()
-                QMessageBox.information(
+                from ui.dialogs.styled_message import information as styled_info
+                styled_info(
                     self, "Done",
                     f"Sale #{sale_id} recorded.\n"
                     + (f"Change: {result.get('change_due', 0):.3f} {CURRENCY}"
                        if result["method"] == "cash" else "")
                 )
             except Exception as e:
-                QMessageBox.critical(self, "Error", str(e))
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(self, "Error", str(e))

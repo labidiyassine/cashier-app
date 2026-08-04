@@ -172,8 +172,12 @@ def init():
         print("[DB] POSAPP_DB_MODE=sqlite, using local SQLite.")
         _pool = None
         _use_sqlite = True
-        appdata = os.getenv("APPDATA") or os.path.expanduser("~")
-        db_dir = os.path.join(appdata, "pos_app")
+        # Put DB next to the app so it travels with the app folder
+        if getattr(sys, "frozen", False):
+            app_dir = os.path.dirname(sys.executable)
+        else:
+            app_dir = os.path.dirname(os.path.abspath(__file__))
+        db_dir = os.path.join(app_dir, "data")
         os.makedirs(db_dir, exist_ok=True)
         _sqlite_path = os.path.join(db_dir, "posapp.db")
         if not os.path.exists(_sqlite_path):
@@ -213,8 +217,11 @@ def init():
         print(f"[DB] Postgres connection failed, falling back to SQLite: {e}")
 
     # Fallback to sqlite
-    appdata = os.getenv("APPDATA") or os.path.expanduser("~")
-    db_dir = os.path.join(appdata, "pos_app")
+    if getattr(sys, "frozen", False):
+        app_dir = os.path.dirname(sys.executable)
+    else:
+        app_dir = os.path.dirname(os.path.abspath(__file__))
+    db_dir = os.path.join(app_dir, "data")
     os.makedirs(db_dir, exist_ok=True)
     _sqlite_path = os.path.join(db_dir, "posapp.db")
     # If an embedded sqlite DB is bundled with the exe (PyInstaller _MEIPASS), copy it

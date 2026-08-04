@@ -59,7 +59,7 @@ def _ghost_btn(text):
     btn.setCursor(Qt.CursorShape.PointingHandCursor)
     btn.setFixedHeight(34)
     btn.setStyleSheet(
-        f"QPushButton{{background:none;color:{TEXT_SEC};"
+        f"QPushButton{{background:transparent;color:{TEXT_SEC};"
         f"border:1px solid {BORDER};border-radius:8px;"
         "padding:0 16px;font-size:13px;}}"
         f"QPushButton:hover{{border-color:#C0C4D0;color:{TEXT_PRI};}}"
@@ -72,8 +72,9 @@ def _field_style():
         f"QLineEdit,QDoubleSpinBox,QSpinBox,QComboBox{{"
         f"background:{CARD_BG};border:1px solid {BORDER};"
         f"border-radius:8px;padding:0 10px;font-size:13px;"
-        f"color:{TEXT_PRI};height:34px;}}"
-        "QLineEdit:focus,QDoubleSpinBox:focus,QSpinBox:focus{border-color:#C0C4D0;}"
+        f"color:{TEXT_PRI};height:38px;}}"
+        f"QLineEdit:focus,QDoubleSpinBox:focus,QSpinBox:focus{{"
+        f"border:2px solid {ACCENT};background:#FFF8F9;}}"
     )
 
 
@@ -293,8 +294,34 @@ class ProductsAdminPage(QWidget):
             try:
                 product_core.create(dlg.data)
                 self.refresh()
+                # Also refresh cashier and related pages if present (live update)
+                try:
+                    win = self.window()
+                    if hasattr(win, '_cashier_page') and win._cashier_page is not None:
+                        try:
+                            win._cashier_page.load_products()
+                        except Exception:
+                            pass
+                        try:
+                            if hasattr(win._cashier_page, '_stock_page'):
+                                win._cashier_page._stock_page.refresh()
+                        except Exception:
+                            pass
+                        try:
+                            if hasattr(win._cashier_page, '_reports_page'):
+                                win._cashier_page._reports_page.refresh()
+                        except Exception:
+                            pass
+                        try:
+                            if hasattr(win._cashier_page, '_bills_page'):
+                                win._cashier_page._bills_page.refresh()
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
             except Exception as e:
-                QMessageBox.critical(self, app_settings.tr("Error", self.business_id), str(e))
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(self, app_settings.tr("Error", self.business_id), str(e))
 
     def _open_edit_dialog(self, row):
         product = self._data[row]
@@ -303,19 +330,66 @@ class ProductsAdminPage(QWidget):
             try:
                 product_core.update(product["id"], dlg.data)
                 self.refresh()
+                # Live-update cashier and related pages
+                try:
+                    win = self.window()
+                    if hasattr(win, '_cashier_page') and win._cashier_page is not None:
+                        try:
+                            win._cashier_page.load_products()
+                        except Exception:
+                            pass
+                        try:
+                            if hasattr(win._cashier_page, '_stock_page'):
+                                win._cashier_page._stock_page.refresh()
+                        except Exception:
+                            pass
+                        try:
+                            if hasattr(win._cashier_page, '_reports_page'):
+                                win._cashier_page._reports_page.refresh()
+                        except Exception:
+                            pass
+                        try:
+                            if hasattr(win._cashier_page, '_bills_page'):
+                                win._cashier_page._bills_page.refresh()
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
             except Exception as e:
-                QMessageBox.critical(self, app_settings.tr("Error", self.business_id), str(e))
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(self, app_settings.tr("Error", self.business_id), str(e))
 
     def _delete(self, row):
         product = self._data[row]
-        reply = QMessageBox.question(
-            self, app_settings.tr("Delete product", self.business_id),
-            f"{app_settings.tr('Delete product', self.business_id)} '{product['name']}'? This cannot be undone.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-        )
-        if reply == QMessageBox.StandardButton.Yes:
+        from ui.dialogs.styled_message import question as styled_question
+        if styled_question(self, app_settings.tr("Delete product", self.business_id), f"{app_settings.tr('Delete product', self.business_id)} '{product['name']}'? This cannot be undone."):
             product_core.remove(product["id"])
             self.refresh()
+            # Live-update cashier and related pages
+            try:
+                win = self.window()
+                if hasattr(win, '_cashier_page') and win._cashier_page is not None:
+                    try:
+                        win._cashier_page.load_products()
+                    except Exception:
+                        pass
+                    try:
+                        if hasattr(win._cashier_page, '_stock_page'):
+                            win._cashier_page._stock_page.refresh()
+                    except Exception:
+                        pass
+                    try:
+                        if hasattr(win._cashier_page, '_reports_page'):
+                            win._cashier_page._reports_page.refresh()
+                    except Exception:
+                        pass
+                    try:
+                        if hasattr(win._cashier_page, '_bills_page'):
+                            win._cashier_page._bills_page.refresh()
+                    except Exception:
+                        pass
+            except Exception:
+                pass
 
 
 # ── Add / Edit dialog ──────────────────────────────────────────────────────────
@@ -340,58 +414,73 @@ class ProductDialog(QDialog):
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 24, 24, 24)
-        root.setSpacing(16)
+        root.setContentsMargins(28, 24, 28, 24)
+        root.setSpacing(18)
 
         title_key = "Edit Product" if self.existing else "Add Product"
-        root.addWidget(QLabel(
-            f'<span style="color:{TEXT_PRI};font-size:16px;font-weight:500;">'
-            f'{app_settings.tr(title_key, self.business_id)}</span>'
-        ))
-        root.addWidget(_hline())
+        header = QLabel(app_settings.tr(title_key, self.business_id))
+        header.setFont(QFont("Arial", 18, QFont.Weight.Bold))
+        header.setStyleSheet(f"color:{TEXT_PRI};background:transparent;")
+        root.addWidget(header)
 
         root.addLayout(self._build_image_row())
+        root.addWidget(_hline())
         root.addLayout(self._build_form())
         root.addWidget(_hline())
         root.addLayout(self._build_buttons())
 
     def _build_image_row(self):
         img_row = QHBoxLayout()
-        img_row.setSpacing(14)
+        img_row.setSpacing(16)
 
         self.image_preview = QLabel()
-        self.image_preview.setFixedSize(88, 88)
+        self.image_preview.setFixedSize(100, 100)
         self.image_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.image_preview.setStyleSheet(f"background:{THUMB_BG};border-radius:12px;border:none;")
+        self.image_preview.setStyleSheet(
+            f"background:{THUMB_BG};border:1px dashed {BORDER};border-radius:14px;"
+        )
         self._refresh_image_preview()
         img_row.addWidget(self.image_preview)
 
-        img_btns = QVBoxLayout()
-        img_btns.setSpacing(6)
-        img_btns.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        img_info = QVBoxLayout()
+        img_info.setSpacing(4)
+        img_info.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        img_label = QLabel("Product image")
+        img_label.setFont(QFont("Arial", 11, QFont.Weight.Medium))
+        img_label.setStyleSheet(f"color:{TEXT_PRI};background:transparent;")
+        img_hint = QLabel("PNG, JPG, WEBP · 1:1 ratio best")
+        img_hint.setFont(QFont("Arial", 10))
+        img_hint.setStyleSheet(f"color:{TEXT_SEC};background:transparent;")
+        img_info.addWidget(img_label)
+        img_info.addWidget(img_hint)
+
+        img_btns = QHBoxLayout()
+        img_btns.setSpacing(8)
         btn_choose = _ghost_btn(app_settings.tr("Choose image…", self.business_id))
         btn_choose.clicked.connect(self._choose_image)
         btn_clear = _ghost_btn(app_settings.tr("Remove", self.business_id))
         btn_clear.clicked.connect(self._clear_image)
         img_btns.addWidget(btn_choose)
         img_btns.addWidget(btn_clear)
-        img_row.addLayout(img_btns)
-        img_row.addStretch()
+        img_info.addLayout(img_btns)
+
+        img_row.addLayout(img_info, stretch=1)
         return img_row
 
     def _build_form(self):
         form = QFormLayout()
-        form.setSpacing(10)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-        lbl_style = f"color:{TEXT_SEC};font-size:12px;background:transparent;"
+        form.setSpacing(12)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lbl_style = f"color:{TEXT_PRI};font-size:13px;font-weight:500;background:transparent;"
 
         self.name_input = QLineEdit()
         self.name_input.setStyleSheet(_field_style())
+        self.name_input.setPlaceholderText("Product name")
 
         # Barcode field — works with keyboard input AND USB barcode scanner
         # (scanners act as HID keyboards and send the code followed by Enter)
         barcode_row = QHBoxLayout()
-        barcode_row.setSpacing(6)
+        barcode_row.setSpacing(8)
         self.barcode_input = QLineEdit()
         self.barcode_input.setStyleSheet(_field_style())
         self.barcode_input.setPlaceholderText("Scan or type barcode…")
@@ -505,7 +594,8 @@ class ProductDialog(QDialog):
             code = barcode_core.generate_unique_barcode(product_core.barcode_exists)
             self.barcode_input.setText(code)
         except Exception as e:
-            QMessageBox.critical(self, app_settings.tr("Error", self.business_id), str(e))
+            from ui.dialogs.styled_message import critical as styled_critical
+            styled_critical(self, app_settings.tr("Error", self.business_id), str(e))
 
     def _save(self):
         name = self.name_input.text().strip()
@@ -518,7 +608,8 @@ class ProductDialog(QDialog):
             try:
                 image_path = image_core.save_product_image(self._new_image_path)
             except Exception as e:
-                QMessageBox.critical(
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(
                     self, app_settings.tr("Error", self.business_id),
                     f"{app_settings.tr('Could not save image:', self.business_id)}\n{e}"
                 )

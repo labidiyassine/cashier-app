@@ -118,16 +118,10 @@ class StockPage(QWidget):
 
     def _start_day(self):
         app_settings.start_day(self.business_id)
-        QMessageBox.information(
-            self,
-            app_settings.tr("Day started", self.business_id),
-            app_settings.tr("Shift start saved.", self.business_id),
-        )
+        from ui.dialogs.styled_message import information as styled_info
+        styled_info(self, app_settings.tr("Day started", self.business_id), app_settings.tr("Shift start saved.", self.business_id))
 
     def _end_shift(self):
         app_settings.end_shift(self.business_id)
-        QMessageBox.information(
-            self,
-            app_settings.tr("Shift ended", self.business_id),
-            app_settings.tr("Shift ended", self.business_id),
-        )
+        from ui.dialogs.styled_message import information as styled_info
+        styled_info(self, app_settings.tr("Shift ended", self.business_id), app_settings.tr("Shift ended", self.business_id))

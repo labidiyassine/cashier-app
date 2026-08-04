@@ -9,7 +9,8 @@ from PyQt6.QtGui import QFont
 from core import products as product_core
 from core import sales as sales_core
 from core import app_settings
-from config.settings import CURRENCY, TAX_RATE
+from config.settings import CURRENCY, TAX_RATE as DEFAULT_TAX_RATE
+from core.app_settings import get_tax
 from modules.restaurant import orders as orders_core
 from modules.restaurant import tables as tables_core
 from modules.restaurant import categories as categories_core
@@ -313,9 +314,12 @@ class TableOrderPage(QWidget):
         self._lbl_tax = _lbl(f"0.000 {CURRENCY}", 12)
         self._lbl_total = _lbl(f"0.000 {CURRENCY}", 14, bold=True, color=ACCENT)
 
+        tax_val = get_tax(self.business_id)
+        if tax_val is None:
+            tax_val = DEFAULT_TAX_RATE
         for label_txt, val_lbl in [
             (_lbl("Subtotal", 12, color=TEXT_SEC), self._lbl_sub),
-            (_lbl(f"Tax ({TAX_RATE*100:.0f}%)", 12, color=TEXT_SEC), self._lbl_tax),
+            (_lbl(f"Tax ({tax_val*100:.0f}%)", 12, color=TEXT_SEC), self._lbl_tax),
         ]:
             row = QHBoxLayout()
             row.addWidget(label_txt)
@@ -494,7 +498,8 @@ class TableOrderPage(QWidget):
                 self._cart_lo.addWidget(_hline())
 
         subtotal = round(sum(float(i["subtotal"]) for i in items), 3)
-        tax      = round(subtotal * TAX_RATE, 3)
+        tax_rate = get_tax(self.business_id) or DEFAULT_TAX_RATE
+        tax      = round(subtotal * tax_rate, 3)
         total    = round(subtotal + tax, 3)
 
         self._lbl_sub.setText(f"{subtotal:.3f} {CURRENCY}")
@@ -507,7 +512,10 @@ class TableOrderPage(QWidget):
 
     def _print_bill(self):
         subtotal, items = orders_core.get_order_total(self._order_id)
-        tax   = round(subtotal * TAX_RATE, 3)
+        tax_rate = get_tax(self.business_id)
+        if tax_rate is None:
+            tax_rate = DEFAULT_TAX_RATE
+        tax   = round(subtotal * tax_rate, 3)
         total = round(subtotal + tax, 3)
         try:
             print_table_bill(
@@ -520,13 +528,15 @@ class TableOrderPage(QWidget):
                 total,
             )
         except Exception as e:
-            QMessageBox.warning(self, "Print warning", f"Could not print bill:\n{e}")
+            from ui.dialogs.styled_message import warning as styled_warning
+            styled_warning(self, "Print warning", f"Could not print bill:\n{e}")
 
     def _checkout(self):
         subtotal, items = orders_core.get_order_total(self._order_id)
         if not items:
             return
-        tax   = round(subtotal * TAX_RATE, 3)
+        tax_rate = get_tax(self.business_id) or DEFAULT_TAX_RATE
+        tax   = round(subtotal * tax_rate, 3)
         total = round(subtotal + tax, 3)
 
         dialog = PaymentDialog(total=total, parent=self)
@@ -564,12 +574,14 @@ class TableOrderPage(QWidget):
             try:
                 print_sale_receipt(self.business_id, sale_id, sale_data)
             except Exception as e:
-                QMessageBox.warning(
+                from ui.dialogs.styled_message import warning as styled_warning
+                styled_warning(
                     self, "Print warning",
                     f"Sale saved, but receipt could not be printed:\n{e}"
                 )
 
-            QMessageBox.information(
+            from ui.dialogs.styled_message import information as styled_info
+            styled_info(
                 self, "Done",
                 f"Sale #{sale_id} recorded for {self.table['name']}.\n"
                 + (f"Change: {result.get('change_due', 0):.3f} {CURRENCY}"
@@ -577,7 +589,8 @@ class TableOrderPage(QWidget):
             )
             self.on_back()
         except Exception as e:
-            QMessageBox.critical(self, "Error", str(e))
+            from ui.dialogs.styled_message import critical as styled_critical
+            styled_critical(self, "Error", str(e))
 
     def _go_back(self):
         # If order is empty, close it and free the table

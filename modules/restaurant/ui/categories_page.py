@@ -149,11 +149,7 @@ class CategoriesPage(QWidget):
             self.refresh()
 
     def _delete(self, cat):
-        reply = QMessageBox.question(
-            self, "Delete Category",
-            f"Delete category '{cat['name']}'?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-        )
-        if reply == QMessageBox.StandardButton.Yes:
+        from ui.dialogs.styled_message import question as styled_question
+        if styled_question(self, "Delete Category", f"Delete category '{cat['name']}'?"):
             cat_core.delete(cat["id"])
             self.refresh()

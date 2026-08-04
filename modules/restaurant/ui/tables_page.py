@@ -347,7 +347,8 @@ class TablesPage(QWidget):
         self._manage_mode_active = not self._manage_mode_active
         msg = "Manage mode ON — click a table to edit/delete/change status." \
               if self._manage_mode_active else "Manage mode OFF."
-        QMessageBox.information(self, "Table Management", msg)
+        from ui.dialogs.styled_message import information as styled_info
+        styled_info(self, "Table Management", msg)
 
     def _add_table(self):
         dlg = _TableDialog(self.business_id, parent=self)
@@ -375,11 +376,7 @@ class TablesPage(QWidget):
                 tables_core.update(table["id"], d["name"], d["seats"], d["zone"])
                 self.refresh()
         elif dlg.action == "delete":
-            reply = QMessageBox.question(
-                self, "Delete Table",
-                f"Delete table '{table['name']}'?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            )
-            if reply == QMessageBox.StandardButton.Yes:
+            from ui.dialogs.styled_message import question as styled_question
+            if styled_question(self, "Delete Table", f"Delete table '{table['name']}'?"):
                 tables_core.delete(table["id"])
                 self.refresh()

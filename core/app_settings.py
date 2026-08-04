@@ -205,6 +205,7 @@ def _ensure_schema():
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS app_settings (
                         business_id INTEGER PRIMARY KEY,
+                        tax REAL NOT NULL DEFAULT 0,
                         language TEXT NOT NULL DEFAULT 'en',
                         logo_path TEXT,
                         day_started_at TIMESTAMP,
@@ -213,15 +214,24 @@ def _ensure_schema():
                         FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE
                     )
                 """)
-                # Add column if upgrading existing DB
-                try:
-                    cur.execute("ALTER TABLE app_settings ADD COLUMN restaurant_mode INTEGER NOT NULL DEFAULT 0")
-                except Exception:
-                    pass
+                # Add columns if upgrading existing DB (check existing columns first)
+                cur.execute("PRAGMA table_info('app_settings')")
+                existing = {r[1] for r in cur.fetchall()}
+                if 'tax' not in existing:
+                    try:
+                        cur.execute("ALTER TABLE app_settings ADD COLUMN tax REAL NOT NULL DEFAULT 0")
+                    except Exception:
+                        pass
+                if 'restaurant_mode' not in existing:
+                    try:
+                        cur.execute("ALTER TABLE app_settings ADD COLUMN restaurant_mode INTEGER NOT NULL DEFAULT 0")
+                    except Exception:
+                        pass
             else:
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS app_settings (
                         business_id INTEGER PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+                        tax REAL NOT NULL DEFAULT 0,
                         language VARCHAR(10) NOT NULL DEFAULT 'en',
                         logo_path VARCHAR(255),
                         day_started_at TIMESTAMP,
@@ -229,6 +239,15 @@ def _ensure_schema():
                         updated_at TIMESTAMP NOT NULL DEFAULT NOW()
                     )
                 """)
+                # For Postgres, attempt to add missing columns but ignore if they already exist
+                try:
+                    cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS tax numeric DEFAULT 0 NOT NULL")
+                except Exception:
+                    pass
+                try:
+                    cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS restaurant_mode boolean DEFAULT FALSE")
+                except Exception:
+                    pass
 
 
 def get_settings(business_id):
@@ -237,7 +256,7 @@ def get_settings(business_id):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT business_id, language, logo_path, day_started_at, restaurant_mode, updated_at
+                SELECT business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
                 FROM app_settings
                 WHERE business_id = %s
                 """,
@@ -251,14 +270,14 @@ def get_settings(business_id):
             if is_sqlite():
                 cur.execute(
                     """
-                    INSERT OR IGNORE INTO app_settings (business_id, language)
-                    VALUES (%s, %s)
+                    INSERT OR IGNORE INTO app_settings (business_id, tax, language)
+                    VALUES (%s, %s, %s)
                     """,
-                    (business_id, DEFAULT_LANGUAGE),
+                    (business_id, 0.0, DEFAULT_LANGUAGE),
                 )
                 cur.execute(
                     """
-                    SELECT business_id, language, logo_path, day_started_at, restaurant_mode, updated_at
+                    SELECT business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
                     FROM app_settings
                     WHERE business_id = %s
                     """,
@@ -270,11 +289,11 @@ def get_settings(business_id):
 
             cur.execute(
                 """
-                INSERT INTO app_settings (business_id, language)
-                VALUES (%s, %s)
-                RETURNING business_id, language, logo_path, day_started_at, restaurant_mode, updated_at
+                INSERT INTO app_settings (business_id, tax, language)
+                VALUES (%s, %s, %s)
+                RETURNING business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
                 """,
-                (business_id, DEFAULT_LANGUAGE),
+                (business_id, 0.0, DEFAULT_LANGUAGE),
             )
             cols = [d[0] for d in cur.description]
             return dict(zip(cols, cur.fetchone()))
@@ -282,7 +301,7 @@ def get_settings(business_id):
 
 def update_settings(business_id, **fields):
     _ensure_schema()
-    allowed = {"language", "logo_path", "day_started_at", "restaurant_mode"}
+    allowed = {"language", "logo_path", "day_started_at", "restaurant_mode", "tax"}
     values = {key: value for key, value in fields.items() if key in allowed}
     if not values:
         return False
@@ -295,9 +314,10 @@ def update_settings(business_id, **fields):
             if is_sqlite():
                 cur.execute(
                     """
-                    INSERT INTO app_settings (business_id, language, logo_path, day_started_at, restaurant_mode, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                    INSERT INTO app_settings (business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
                     ON CONFLICT(business_id) DO UPDATE SET
+                        tax = excluded.tax,
                         language = excluded.language,
                         logo_path = excluded.logo_path,
                         day_started_at = excluded.day_started_at,
@@ -306,6 +326,7 @@ def update_settings(business_id, **fields):
                     """,
                     (
                         business_id,
+                        float(current.get("tax") or 0.0),
                         current.get("language") or DEFAULT_LANGUAGE,
                         current.get("logo_path"),
                         current.get("day_started_at"),
@@ -315,9 +336,10 @@ def update_settings(business_id, **fields):
             else:
                 cur.execute(
                     """
-                    INSERT INTO app_settings (business_id, language, logo_path, day_started_at, restaurant_mode, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, NOW())
+                    INSERT INTO app_settings (business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, NOW())
                     ON CONFLICT (business_id) DO UPDATE SET
+                        tax = EXCLUDED.tax,
                         language = EXCLUDED.language,
                         logo_path = EXCLUDED.logo_path,
                         day_started_at = EXCLUDED.day_started_at,
@@ -326,6 +348,7 @@ def update_settings(business_id, **fields):
                     """,
                     (
                         business_id,
+                        float(current.get("tax") or 0.0),
                         current.get("language") or DEFAULT_LANGUAGE,
                         current.get("logo_path"),
                         current.get("day_started_at"),
@@ -341,6 +364,21 @@ def get_language(business_id):
 
 def get_logo_path(business_id):
     return get_settings(business_id).get("logo_path")
+
+
+def get_tax(business_id):
+    try:
+        return float(get_settings(business_id).get("tax", 0.0) or 0.0)
+    except Exception:
+        return 0.0
+
+
+def set_tax(business_id, tax):
+    try:
+        update_settings(business_id, tax=float(tax))
+        return True
+    except Exception:
+        return False
 
 
 def get_day_started_at(business_id):

@@ -1,5 +1,6 @@
 import sys
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication
+from ui.dialogs.styled_message import critical as styled_critical
 import core.db as db
 from ui.main_window import MainWindow
 
@@ -11,7 +12,7 @@ def main():
     try:
         db.init()
     except Exception as e:
-        QMessageBox.critical(
+        styled_critical(
             None,
             "Database Error",
             f"Could not connect to PostgreSQL:\n\n{e}\n\n"
