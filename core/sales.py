@@ -74,6 +74,35 @@ def get_recent(business_id, limit=20):
             cols = [d[0] for d in cur.description]
             return [dict(zip(cols, row)) for row in cur.fetchall()]
 
+
+def get_by_id(business_id, sale_id):
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT s.id, s.business_id, s.cashier_id, s.total, s.tax, s.discount,
+                       s.payment_method, s.cash_given, s.change_due, s.created_at,
+                       u.name AS cashier_name
+                FROM sales s
+                JOIN users u ON u.id = s.cashier_id
+                WHERE s.business_id = %s AND s.id = %s
+            """, (business_id, sale_id))
+            row = cur.fetchone()
+            if not row:
+                return None
+
+            cols = [d[0] for d in cur.description]
+            sale = dict(zip(cols, row))
+
+            cur.execute("""
+                SELECT id, product_id, name, quantity, unit_price, subtotal
+                FROM sale_items
+                WHERE sale_id = %s
+                ORDER BY id
+            """, (sale_id,))
+            item_cols = [d[0] for d in cur.description]
+            sale["items"] = [dict(zip(item_cols, item)) for item in cur.fetchall()]
+            return sale
+
 def get_daily_summary(business_id):
     start = datetime.now().date()
     end = start + timedelta(days=1)

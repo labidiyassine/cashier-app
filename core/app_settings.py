@@ -26,6 +26,9 @@ TRANSLATIONS = {
         "Shift ended": "Shift ended",
         "Language": "Language",
         "Logo": "Logo",
+        "Company details": "Company details",
+        "Company name": "Company name",
+        "Fiscal ID": "Fiscal ID",
         "Save settings": "Save settings",
         "Select logo": "Select logo",
         "Remove logo": "Remove logo",
@@ -75,6 +78,11 @@ TRANSLATIONS = {
         "Delete product": "Delete product",
         "Add Product": "Add Product",
         "Edit Product": "Edit Product",
+        "Add Category": "Add Category",
+        "Create Category": "Create Category",
+        "Select Category": "Select Category",
+        "Category name": "Category name",
+        "No category": "No category",
         "Choose image…": "Choose image…",
         "Remove": "Remove",
         "Generate": "Generate",
@@ -119,6 +127,9 @@ TRANSLATIONS = {
         "Shift ended": "Service terminé",
         "Language": "Langue",
         "Logo": "Logo",
+        "Company details": "Détails de l'entreprise",
+        "Company name": "Nom de l'entreprise",
+        "Fiscal ID": "Matricule fiscale",
         "Save settings": "Enregistrer",
         "Select logo": "Choisir un logo",
         "Remove logo": "Supprimer le logo",
@@ -168,6 +179,11 @@ TRANSLATIONS = {
         "Delete product": "Supprimer le produit",
         "Add Product": "Ajouter un produit",
         "Edit Product": "Modifier le produit",
+        "Add Category": "Ajouter une catégorie",
+        "Create Category": "Créer une catégorie",
+        "Select Category": "Sélectionner une catégorie",
+        "Category name": "Nom de la catégorie",
+        "No category": "Aucune catégorie",
         "Choose image…": "Choisir une image…",
         "Remove": "Retirer",
         "Generate": "Générer",
@@ -205,6 +221,8 @@ def _ensure_schema():
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS app_settings (
                         business_id INTEGER PRIMARY KEY,
+                        company_name TEXT,
+                        fiscal_id TEXT,
                         tax REAL NOT NULL DEFAULT 0,
                         language TEXT NOT NULL DEFAULT 'en',
                         logo_path TEXT,
@@ -217,6 +235,16 @@ def _ensure_schema():
                 # Add columns if upgrading existing DB (check existing columns first)
                 cur.execute("PRAGMA table_info('app_settings')")
                 existing = {r[1] for r in cur.fetchall()}
+                if 'company_name' not in existing:
+                    try:
+                        cur.execute("ALTER TABLE app_settings ADD COLUMN company_name TEXT")
+                    except Exception:
+                        pass
+                if 'fiscal_id' not in existing:
+                    try:
+                        cur.execute("ALTER TABLE app_settings ADD COLUMN fiscal_id TEXT")
+                    except Exception:
+                        pass
                 if 'tax' not in existing:
                     try:
                         cur.execute("ALTER TABLE app_settings ADD COLUMN tax REAL NOT NULL DEFAULT 0")
@@ -231,6 +259,8 @@ def _ensure_schema():
                 cur.execute("""
                     CREATE TABLE IF NOT EXISTS app_settings (
                         business_id INTEGER PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
+                        company_name VARCHAR(255),
+                        fiscal_id VARCHAR(100),
                         tax REAL NOT NULL DEFAULT 0,
                         language VARCHAR(10) NOT NULL DEFAULT 'en',
                         logo_path VARCHAR(255),
@@ -240,6 +270,14 @@ def _ensure_schema():
                     )
                 """)
                 # For Postgres, attempt to add missing columns but ignore if they already exist
+                try:
+                    cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS company_name varchar(255)")
+                except Exception:
+                    pass
+                try:
+                    cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS fiscal_id varchar(100)")
+                except Exception:
+                    pass
                 try:
                     cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS tax numeric DEFAULT 0 NOT NULL")
                 except Exception:
@@ -256,7 +294,7 @@ def get_settings(business_id):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
+                SELECT business_id, company_name, fiscal_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
                 FROM app_settings
                 WHERE business_id = %s
                 """,
@@ -270,14 +308,14 @@ def get_settings(business_id):
             if is_sqlite():
                 cur.execute(
                     """
-                    INSERT OR IGNORE INTO app_settings (business_id, tax, language)
-                    VALUES (%s, %s, %s)
+                    INSERT OR IGNORE INTO app_settings (business_id, company_name, fiscal_id, tax, language)
+                    VALUES (%s, %s, %s, %s, %s)
                     """,
-                    (business_id, 0.0, DEFAULT_LANGUAGE),
+                    (business_id, None, None, 0.0, DEFAULT_LANGUAGE),
                 )
                 cur.execute(
                     """
-                    SELECT business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
+                    SELECT business_id, company_name, fiscal_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
                     FROM app_settings
                     WHERE business_id = %s
                     """,
@@ -289,11 +327,11 @@ def get_settings(business_id):
 
             cur.execute(
                 """
-                INSERT INTO app_settings (business_id, tax, language)
-                VALUES (%s, %s, %s)
-                RETURNING business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
+                INSERT INTO app_settings (business_id, company_name, fiscal_id, tax, language)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING business_id, company_name, fiscal_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at
                 """,
-                (business_id, 0.0, DEFAULT_LANGUAGE),
+                (business_id, None, None, 0.0, DEFAULT_LANGUAGE),
             )
             cols = [d[0] for d in cur.description]
             return dict(zip(cols, cur.fetchone()))
@@ -301,7 +339,7 @@ def get_settings(business_id):
 
 def update_settings(business_id, **fields):
     _ensure_schema()
-    allowed = {"language", "logo_path", "day_started_at", "restaurant_mode", "tax"}
+    allowed = {"company_name", "fiscal_id", "language", "logo_path", "day_started_at", "restaurant_mode", "tax"}
     values = {key: value for key, value in fields.items() if key in allowed}
     if not values:
         return False
@@ -314,9 +352,11 @@ def update_settings(business_id, **fields):
             if is_sqlite():
                 cur.execute(
                     """
-                    INSERT INTO app_settings (business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                    INSERT INTO app_settings (business_id, company_name, fiscal_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
                     ON CONFLICT(business_id) DO UPDATE SET
+                        company_name = excluded.company_name,
+                        fiscal_id = excluded.fiscal_id,
                         tax = excluded.tax,
                         language = excluded.language,
                         logo_path = excluded.logo_path,
@@ -326,6 +366,8 @@ def update_settings(business_id, **fields):
                     """,
                     (
                         business_id,
+                        current.get("company_name"),
+                        current.get("fiscal_id"),
                         float(current.get("tax") or 0.0),
                         current.get("language") or DEFAULT_LANGUAGE,
                         current.get("logo_path"),
@@ -336,9 +378,11 @@ def update_settings(business_id, **fields):
             else:
                 cur.execute(
                     """
-                    INSERT INTO app_settings (business_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, NOW())
+                    INSERT INTO app_settings (business_id, company_name, fiscal_id, tax, language, logo_path, day_started_at, restaurant_mode, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
                     ON CONFLICT (business_id) DO UPDATE SET
+                        company_name = EXCLUDED.company_name,
+                        fiscal_id = EXCLUDED.fiscal_id,
                         tax = EXCLUDED.tax,
                         language = EXCLUDED.language,
                         logo_path = EXCLUDED.logo_path,
@@ -348,6 +392,8 @@ def update_settings(business_id, **fields):
                     """,
                     (
                         business_id,
+                        current.get("company_name"),
+                        current.get("fiscal_id"),
                         float(current.get("tax") or 0.0),
                         current.get("language") or DEFAULT_LANGUAGE,
                         current.get("logo_path"),
@@ -364,6 +410,16 @@ def get_language(business_id):
 
 def get_logo_path(business_id):
     return get_settings(business_id).get("logo_path")
+
+
+def get_company_name(business_id):
+    settings = get_settings(business_id)
+    value = (settings.get("company_name") or get_business_name(business_id) or "").strip()
+    return value
+
+
+def get_fiscal_id(business_id):
+    return (get_settings(business_id).get("fiscal_id") or "").strip()
 
 
 def get_tax(business_id):
@@ -405,6 +461,14 @@ def set_language(business_id, language):
 
 def set_logo_path(business_id, logo_path):
     update_settings(business_id, logo_path=logo_path)
+
+
+def set_company_name(business_id, company_name):
+    update_settings(business_id, company_name=company_name)
+
+
+def set_fiscal_id(business_id, fiscal_id):
+    update_settings(business_id, fiscal_id=fiscal_id)
 
 
 def clear_logo_path(business_id):

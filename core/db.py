@@ -149,6 +149,8 @@ def _init_sqlite(db_file):
 
     CREATE TABLE IF NOT EXISTS app_settings (
         business_id INTEGER PRIMARY KEY,
+        company_name TEXT,
+        fiscal_id TEXT,
         language TEXT NOT NULL DEFAULT 'en',
         logo_path TEXT,
         day_started_at DATETIME,

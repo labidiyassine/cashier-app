@@ -1,8 +1,9 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QFileDialog, QMessageBox
 from PyQt6.QtCore import Qt
 
 from core import app_settings
 from core import sales as sales_core
+from core.receipt import save_sale_pdf
 from ui.pages.dashboard_common import PAGE_BG, ACCENT, TEXT_PRI, TEXT_SEC, lbl, hline, metric_card, make_table, money, make_text_item
 
 
@@ -24,6 +25,15 @@ class BillsPage(QWidget):
         self.title_lbl = lbl(app_settings.tr("Bills", self.business_id), 19, True)
         top.addWidget(self.title_lbl)
         top.addStretch()
+        self.download_btn = QPushButton("Download PDF")
+        self.download_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.download_btn.setFixedHeight(34)
+        self.download_btn.setStyleSheet(
+            f"QPushButton{{background:{TEXT_PRI};color:white;border:none;border-radius:8px;padding:0 16px;}}"
+            f"QPushButton:hover{{background:#32364A;}}"
+        )
+        self.download_btn.clicked.connect(self.download_selected_invoice)
+        top.addWidget(self.download_btn)
         self.refresh_btn = QPushButton(app_settings.tr("Refresh", self.business_id))
         self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.refresh_btn.setFixedHeight(34)
@@ -44,7 +54,46 @@ class BillsPage(QWidget):
         root.addWidget(hline())
 
         self.bills_table = make_table(["Bill #", "Date", "Cashier", "Method", "Total"])
+        self.bills_table.setSelectionBehavior(self.bills_table.SelectionBehavior.SelectRows)
         root.addWidget(self.bills_table, stretch=1)
+
+    def _selected_sale_id(self):
+        row = self.bills_table.currentRow()
+        if row < 0:
+            return None
+        item = self.bills_table.item(row, 0)
+        if not item:
+            return None
+        try:
+            return int(item.text())
+        except ValueError:
+            return None
+
+    def download_selected_invoice(self):
+        sale_id = self._selected_sale_id()
+        if sale_id is None:
+            QMessageBox.information(self, app_settings.tr("Bills", self.business_id), "Select an invoice first.")
+            return
+
+        sale = sales_core.get_by_id(self.business_id, sale_id)
+        if not sale:
+            QMessageBox.warning(self, app_settings.tr("Bills", self.business_id), "Invoice not found.")
+            return
+
+        default_name = f"invoice_{sale_id}.pdf"
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Invoice PDF",
+            default_name,
+            "PDF Files (*.pdf)",
+        )
+        if not file_path:
+            return
+        if not file_path.lower().endswith(".pdf"):
+            file_path += ".pdf"
+
+        save_sale_pdf(self.business_id, sale_id, sale, file_path)
+        QMessageBox.information(self, app_settings.tr("Bills", self.business_id), f"Invoice saved to:\n{file_path}")
 
     def refresh_translations(self):
         self.title_lbl.setText(app_settings.tr("Bills", self.business_id))

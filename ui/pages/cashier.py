@@ -128,6 +128,29 @@ class _SettingsPage(QWidget):
         logo_lo.addLayout(logo_btns)
         cards.addWidget(logo_card)
 
+        company_card = QFrame()
+        company_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
+        company_lo = QVBoxLayout(company_card)
+        company_lo.setContentsMargins(16, 12, 16, 12)
+        company_lo.setSpacing(6)
+        self.company_lbl = _lbl(app_settings.tr("Company details", self.business_id), 11, color=TEXT_SEC)
+        company_lo.addWidget(self.company_lbl)
+        self.company_name_input = QLineEdit(app_settings.get_company_name(self.business_id))
+        self.company_name_input.setPlaceholderText(app_settings.tr("Company name", self.business_id))
+        self.company_name_input.setStyleSheet(
+            f"QLineEdit{{background:{CARD_BG};border:1px solid {BORDER};border-radius:8px;"
+            f"padding:6px 10px;font-size:13px;color:{TEXT_PRI};}}"
+        )
+        self.fiscal_id_input = QLineEdit(app_settings.get_fiscal_id(self.business_id))
+        self.fiscal_id_input.setPlaceholderText(app_settings.tr("Fiscal ID", self.business_id))
+        self.fiscal_id_input.setStyleSheet(
+            f"QLineEdit{{background:{CARD_BG};border:1px solid {BORDER};border-radius:8px;"
+            f"padding:6px 10px;font-size:13px;color:{TEXT_PRI};}}"
+        )
+        company_lo.addWidget(self.company_name_input)
+        company_lo.addWidget(self.fiscal_id_input)
+        cards.addWidget(company_card)
+
         shift_card = QFrame()
         shift_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
         shift_lo = QVBoxLayout(shift_card)
@@ -240,6 +263,9 @@ class _SettingsPage(QWidget):
         )
         self.lang_lbl.setText(app_settings.tr("Language", self.business_id))
         self.logo_lbl.setText(app_settings.tr("Logo", self.business_id))
+        self.company_lbl.setText(app_settings.tr("Company details", self.business_id))
+        self.company_name_input.setPlaceholderText(app_settings.tr("Company name", self.business_id))
+        self.fiscal_id_input.setPlaceholderText(app_settings.tr("Fiscal ID", self.business_id))
         self.pick_btn.setText(app_settings.tr("Select logo", self.business_id))
         self.remove_btn.setText(app_settings.tr("Remove logo", self.business_id))
         self.shift_lbl.setText(app_settings.tr("Shift started", self.business_id))
@@ -317,6 +343,8 @@ class _SettingsPage(QWidget):
         self.shift_label.setText(self._shift_text())
 
     def _save(self):
+        app_settings.set_company_name(self.business_id, self.company_name_input.text().strip() or None)
+        app_settings.set_fiscal_id(self.business_id, self.fiscal_id_input.text().strip() or None)
         app_settings.set_language(self.business_id, self.lang_box.currentData())
         if self._remove_logo:
             app_settings.clear_logo_path(self.business_id)
@@ -478,6 +506,15 @@ class _ProductCard(QFrame):
         name.setFont(QFont("Arial", 11, QFont.Weight.Medium))
         name.setStyleSheet(f"color:{TEXT_PRI};background:transparent;")
         lo.addWidget(name)
+
+        category = product.get("category") or ""
+        if category:
+            cat_lbl = _lbl(category, 10, color=ACCENT)
+            cat_lbl.setStyleSheet(
+                f"color:{ACCENT};background:#FFF0F2;border:1px solid #FFDDE2;"
+                "border-radius:999px;padding:2px 8px;"
+            )
+            lo.addWidget(cat_lbl)
 
         lo.addWidget(_lbl(f"{float(product['price']):.3f} {CURRENCY}", 11, color=ACCENT))
 
@@ -705,6 +742,17 @@ class CashierPage(QWidget):
             "QLineEdit:focus{border-color:#C0C4D0;}"
         )
         top.addWidget(self.search_input)
+        self.scan_btn = QPushButton("📷")
+        self.scan_btn.setToolTip("Scan barcode with camera")
+        self.scan_btn.setFixedSize(36, 36)
+        self.scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scan_btn.setStyleSheet(
+            f"QPushButton{{background:{CARD_BG};border:1px solid {BORDER};"
+            f"border-radius:8px;font-size:16px;}}"
+            f"QPushButton:hover{{border-color:{ACCENT};}}"
+        )
+        self.scan_btn.clicked.connect(self._open_camera_scanner)
+        top.addWidget(self.scan_btn)
         lo.addLayout(top)
         self.day_status_lbl = _lbl("--", 11, color=TEXT_SEC)
         self.btn_start_day = QPushButton(app_settings.tr("Start day", self.business_id))
@@ -966,6 +1014,28 @@ class CashierPage(QWidget):
         self.search_input.setFocus()
         return True
 
+    def _open_camera_scanner(self):
+        """Open the camera-based barcode scanner dialog."""
+        from ui.dialogs.barcode_scanner import BarcodeScannerDialog
+        dlg = BarcodeScannerDialog(parent=self, business_id=self.business_id)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            barcode = dlg.get_barcode()
+            if barcode:
+                # Try to find product by barcode and add to cart
+                product = product_core.get_by_barcode(barcode)
+                if product and product.get("business_id") == self.business_id:
+                    self._add_to_cart(product)
+                    self.search_input.clear()
+                    self.search_input.setFocus()
+                else:
+                    from ui.dialogs.styled_message import warning as styled_warning
+                    styled_warning(
+                        self,
+                        app_settings.tr("Not found", self.business_id),
+                        f"{app_settings.tr('No product found with barcode', self.business_id)}: {barcode}"
+                    )
+        self.search_input.setFocus()
+
     def _render_grid(self, data):
         while self._grid_lo.count():
             item = self._grid_lo.takeAt(0)
@@ -982,7 +1052,6 @@ class CashierPage(QWidget):
                 sp = QWidget()
                 sp.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
                 self._grid_lo.addWidget(sp, len(data) // COLS, rem + i)
-
     # ── Cart ───────────────────────────────────────────────────────────────────
 
     def _add_to_cart(self, product):

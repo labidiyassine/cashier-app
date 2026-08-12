@@ -9,10 +9,12 @@ from PyQt6.QtGui import QFont
 from PyQt6.QtCore import Qt, QTimer
 
 from core import app_settings
+from core import categories as category_core
 from core import products as product_core
 from core import images as image_core
 from core import barcode as barcode_core
 from config.settings import CURRENCY
+from ui.pages.dashboard_common import lbl
 from ui.utils import product_pixmap
 
 ACCENT   = "#E8445A"
@@ -78,6 +80,77 @@ def _field_style():
     )
 
 
+class _CategoryDialog(QDialog):
+    def __init__(self, existing_name="", parent=None):
+        super().__init__(parent)
+        self.value = ""
+        self.category_id = None
+        self.setWindowTitle(app_settings.tr("Add Category", parent.business_id if parent else 0))
+        self.setFixedWidth(320)
+        self.setStyleSheet(f"background:{CARD_BG};")
+
+        lo = QVBoxLayout(self)
+        lo.setContentsMargins(20, 20, 20, 20)
+        lo.setSpacing(10)
+
+        title = QLabel(app_settings.tr("Category name", parent.business_id if parent else 0))
+        title.setStyleSheet(f"color:{TEXT_PRI};font-size:13px;font-weight:500;background:transparent;")
+        lo.addWidget(title)
+
+        self.inp = QLineEdit(existing_name)
+        self.inp.setPlaceholderText(app_settings.tr("Category name", parent.business_id if parent else 0))
+        self.inp.setStyleSheet(_field_style())
+        lo.addWidget(self.inp)
+
+        btn_row = QHBoxLayout()
+        btn_cancel = _ghost_btn(app_settings.tr("Cancel", parent.business_id if parent else 0))
+        btn_cancel.clicked.connect(self.reject)
+        btn_save = _accent_btn(app_settings.tr("Create Category", parent.business_id if parent else 0))
+        btn_save.clicked.connect(self._save)
+        btn_row.addWidget(btn_cancel)
+        btn_row.addStretch()
+        btn_row.addWidget(btn_save)
+        lo.addLayout(btn_row)
+
+    def _save(self):
+        value = self.inp.text().strip()
+        if not value:
+            self.inp.setFocus()
+            return
+        self.value = value
+        self.accept()
+
+
+class _CategoryRow(QFrame):
+    def __init__(self, category, on_edit, on_delete):
+        super().__init__()
+        self.setStyleSheet(
+            f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}"
+        )
+        lo = QHBoxLayout(self)
+        lo.setContentsMargins(14, 10, 14, 10)
+        lo.setSpacing(8)
+
+        name = QLabel(category["name"])
+        name.setFont(QFont("Arial", 12, QFont.Weight.Medium))
+        name.setStyleSheet(f"color:{TEXT_PRI};background:transparent;")
+        lo.addWidget(name, stretch=1)
+
+        edit = _ghost_btn(app_settings.tr("Edit", category.get("business_id", 0)))
+        edit.clicked.connect(on_edit)
+        delete = QPushButton(app_settings.tr("Delete", category.get("business_id", 0)))
+        delete.setCursor(Qt.CursorShape.PointingHandCursor)
+        delete.setFixedHeight(34)
+        delete.setStyleSheet(
+            "QPushButton{background:#FFF0F2;color:#D03550;border:1px solid #FFDDE2;"
+            "border-radius:8px;padding:0 12px;font-size:13px;}"
+            "QPushButton:hover{background:#FFE0E5;}"
+        )
+        delete.clicked.connect(on_delete)
+        lo.addWidget(edit)
+        lo.addWidget(delete)
+
+
 # ── Product card ───────────────────────────────────────────────────────────────
 
 class _AdminCard(QFrame):
@@ -112,6 +185,15 @@ class _AdminCard(QFrame):
         name.setStyleSheet(f"color:{TEXT_PRI};background:transparent;")
         name.setWordWrap(True)
         lo.addWidget(name)
+
+        category = product.get("category") or ""
+        if category:
+            cat_lbl = _lbl(category, 10, color=ACCENT)
+            cat_lbl.setStyleSheet(
+                f"color:{ACCENT};background:#FFF0F2;border:1px solid #FFDDE2;"
+                "border-radius:999px;padding:2px 8px;"
+            )
+            lo.addWidget(cat_lbl)
 
         meta = QHBoxLayout()
         meta.addWidget(_lbl(f"{float(product['price']):.3f} {CURRENCY}", 11, color=ACCENT))
@@ -191,6 +273,29 @@ class ProductsAdminPage(QWidget):
         root.addLayout(top)
         root.addSpacing(20)
 
+        cat_top = QHBoxLayout()
+        self.categories_lbl = lbl(app_settings.tr("Categories", self.business_id), 14, True)
+        cat_top.addWidget(self.categories_lbl)
+        cat_top.addStretch()
+        self.btn_add_category = _ghost_btn(app_settings.tr("Add Category", self.business_id))
+        self.btn_add_category.clicked.connect(self._open_add_category_dialog)
+        cat_top.addWidget(self.btn_add_category)
+        root.addLayout(cat_top)
+
+        self._cat_scroll = QScrollArea()
+        self._cat_scroll.setWidgetResizable(True)
+        self._cat_scroll.setFixedHeight(112)
+        self._cat_scroll.setStyleSheet("background:transparent;border:none;")
+        self._cat_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._cat_widget = QWidget()
+        self._cat_widget.setStyleSheet("background:transparent;")
+        self._cat_lo = QVBoxLayout(self._cat_widget)
+        self._cat_lo.setContentsMargins(0, 0, 0, 0)
+        self._cat_lo.setSpacing(8)
+        self._cat_scroll.setWidget(self._cat_widget)
+        root.addWidget(self._cat_scroll)
+        root.addSpacing(12)
+
         self._stats_row = QHBoxLayout()
         self._stats_row.setSpacing(12)
         root.addLayout(self._stats_row)
@@ -268,8 +373,95 @@ class ProductsAdminPage(QWidget):
 
     def refresh(self):
         self._data = product_core.get_all(self.business_id)
+        self._refresh_categories()
         self._rebuild_stats()
         self._render_grid(self._data)
+
+    def _refresh_categories(self):
+        while self._cat_lo.count():
+            item = self._cat_lo.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        categories = category_core.get_all(self.business_id)
+        if not categories:
+            empty = QLabel(app_settings.tr("No category", self.business_id))
+            empty.setStyleSheet(f"color:{TEXT_SEC};font-size:13px;background:transparent;")
+            self._cat_lo.addWidget(empty)
+            return
+
+        for category in categories:
+            category["business_id"] = self.business_id
+            self._cat_lo.addWidget(
+                _CategoryRow(
+                    category,
+                    on_edit=lambda _, c=category: self._open_edit_category_dialog(c),
+                    on_delete=lambda _, c=category: self._delete_category(c),
+                )
+            )
+
+    def _open_add_category_dialog(self):
+        dlg = _CategoryDialog(parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            try:
+                category_core.create(self.business_id, dlg.value)
+                self.refresh()
+                self._refresh_live_pages()
+            except Exception as e:
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(self, app_settings.tr("Error", self.business_id), str(e))
+
+    def _open_edit_category_dialog(self, category):
+        dlg = _CategoryDialog(existing_name=category["name"], parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            try:
+                category_core.update(category["id"], dlg.value)
+                self.refresh()
+                self._refresh_live_pages()
+            except Exception as e:
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(self, app_settings.tr("Error", self.business_id), str(e))
+
+    def _delete_category(self, category):
+        from ui.dialogs.styled_message import question as styled_question
+        if styled_question(
+            self,
+            app_settings.tr("Delete", self.business_id),
+            f"{app_settings.tr('Delete', self.business_id)} '{category['name']}'? Products in this category will become uncategorized."
+        ):
+            try:
+                category_core.delete(category["id"])
+                self.refresh()
+                self._refresh_live_pages()
+            except Exception as e:
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(self, app_settings.tr("Error", self.business_id), str(e))
+
+    def _refresh_live_pages(self):
+        try:
+            win = self.window()
+            if hasattr(win, '_cashier_page') and win._cashier_page is not None:
+                try:
+                    win._cashier_page.load_products()
+                except Exception:
+                    pass
+                try:
+                    if hasattr(win._cashier_page, '_stock_page'):
+                        win._cashier_page._stock_page.refresh()
+                except Exception:
+                    pass
+                try:
+                    if hasattr(win._cashier_page, '_reports_page'):
+                        win._cashier_page._reports_page.refresh()
+                except Exception:
+                    pass
+                try:
+                    if hasattr(win._cashier_page, '_bills_page'):
+                        win._cashier_page._bills_page.refresh()
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     def refresh_translations(self):
         parts = app_settings.tr("Product Management", self.business_id).split(" ", 1)
@@ -278,6 +470,8 @@ class ProductsAdminPage(QWidget):
             f'<span style="color:{ACCENT};font-size:19px;font-weight:500;">'
             f'{parts[1] if len(parts) > 1 else ""}</span>'
         )
+        self.categories_lbl.setText(app_settings.tr("Categories", self.business_id))
+        self.btn_add_category.setText(app_settings.tr("Add Category", self.business_id))
         self.search_box.setPlaceholderText(app_settings.tr("Search products…", self.business_id))
         self.btn_add.setText(app_settings.tr("+ Add Product", self.business_id))
         self.refresh()
@@ -485,9 +679,14 @@ class ProductDialog(QDialog):
         self.barcode_input.setStyleSheet(_field_style())
         self.barcode_input.setPlaceholderText("Scan or type barcode…")
         self.barcode_input.returnPressed.connect(self._on_barcode_scanned)
+        btn_scan = _ghost_btn("📷")
+        btn_scan.setToolTip("Scan barcode with camera")
+        btn_scan.setFixedSize(38, 38)
+        btn_scan.clicked.connect(self._open_camera_scanner)
         btn_gen = _ghost_btn(app_settings.tr("Generate", self.business_id))
         btn_gen.clicked.connect(self._generate_barcode)
         barcode_row.addWidget(self.barcode_input, stretch=1)
+        barcode_row.addWidget(btn_scan)
         barcode_row.addWidget(btn_gen)
 
         self.price_input = QDoubleSpinBox()
@@ -503,9 +702,19 @@ class ProductDialog(QDialog):
         self.unit_input.addItems(["pcs", "kg", "L", "box", "m"])
         self.unit_input.setStyleSheet(_field_style())
 
-        self.category_input = QLineEdit()
-        self.category_input.setPlaceholderText("e.g. Electronics, Clothing…")
+        category_row = QHBoxLayout()
+        category_row.setSpacing(8)
+        self.category_input = QComboBox()
+        self.category_input.setEditable(True)
+        self.category_input.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.category_input.setStyleSheet(_field_style())
+        if self.category_input.lineEdit():
+            self.category_input.lineEdit().setPlaceholderText(app_settings.tr("Select Category", self.business_id))
+        self._reload_categories()
+        self.btn_add_category = _ghost_btn(app_settings.tr("Add Category", self.business_id))
+        self.btn_add_category.clicked.connect(self._create_category)
+        category_row.addWidget(self.category_input, stretch=1)
+        category_row.addWidget(self.btn_add_category)
 
         for label, widget in [
             (app_settings.tr("Name *",   self.business_id), self.name_input),
@@ -513,7 +722,7 @@ class ProductDialog(QDialog):
             (f"{app_settings.tr('Price', self.business_id)} ({CURRENCY})", self.price_input),
             (app_settings.tr("Stock",    self.business_id), self.stock_input),
             (app_settings.tr("Unit",     self.business_id), self.unit_input),
-            (app_settings.tr("Category", self.business_id), self.category_input),
+            (app_settings.tr("Category", self.business_id), category_row),
         ]:
             lbl_w = QLabel(label)
             lbl_w.setStyleSheet(lbl_style)
@@ -542,9 +751,37 @@ class ProductDialog(QDialog):
         idx = self.unit_input.findText(p.get("unit", "pcs"))
         if idx >= 0:
             self.unit_input.setCurrentIndex(idx)
-        self.category_input.setText(p.get("category") or "")
+        self.category_input.setCurrentText(p.get("category") or "")
+
+    def _reload_categories(self, selected_name=""):
+        current_name = selected_name or self.category_input.currentText().strip()
+        self.category_input.blockSignals(True)
+        self.category_input.clear()
+        for cat in category_core.get_all(self.business_id):
+            self.category_input.addItem(cat["name"])
+        self.category_input.setCurrentText(current_name)
+        self.category_input.blockSignals(False)
+
+    def _create_category(self):
+        dlg = _CategoryDialog(existing_name=self.category_input.currentText().strip(), parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            created = category_core.create(self.business_id, dlg.value)
+            if created:
+                self._reload_categories(created["name"])
+                self.category_input.setCurrentText(created["name"])
 
     # ── Barcode scanner support ────────────────────────────────────────────────
+
+    def _open_camera_scanner(self):
+        """Open the camera-based barcode scanner dialog."""
+        from ui.dialogs.barcode_scanner import BarcodeScannerDialog
+        dlg = BarcodeScannerDialog(parent=self, business_id=self.business_id)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            barcode = dlg.get_barcode()
+            if barcode:
+                self.barcode_input.setText(barcode)
+                if not self.name_input.text().strip():
+                    self.name_input.setFocus()
 
     def _on_barcode_scanned(self):
         """Called when Enter is pressed in the barcode field (scanner or keyboard)."""
@@ -622,7 +859,7 @@ class ProductDialog(QDialog):
             "price":       self.price_input.value(),
             "stock":       self.stock_input.value(),
             "unit":        self.unit_input.currentText(),
-            "category":    self.category_input.text().strip() or None,
+            "category":    self.category_input.currentText().strip() or None,
             "image_path":  image_path,
         }
         self.accept()

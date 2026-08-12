@@ -4,19 +4,9 @@
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=[],
-    datas=[('assets', 'assets'), ('database', 'database')],
-    hiddenimports=[
-        'modules.restaurant',
-        'modules.restaurant.db',
-        'modules.restaurant.tables',
-        'modules.restaurant.categories',
-        'modules.restaurant.analytics',
-        'modules.restaurant.ui',
-        'modules.restaurant.ui.tables_page',
-        'modules.restaurant.ui.categories_page',
-        'modules.restaurant.ui.analytics_page',
-    ],
+    binaries=[('c:/Users/yassine/Desktop/python/.venv/Lib/site-packages/pyzbar/libiconv.dll', 'pyzbar'), ('c:/Users/yassine/Desktop/python/.venv/Lib/site-packages/pyzbar/libzbar-64.dll', 'pyzbar')],
+    datas=[('assets/logos/15d2ddca0a8549b2aab6bf53b1b3bee0.png', 'assets/logos'), ('core/data/posapp.db', 'core/data')],
+    hiddenimports=['pyzbar', 'pyzbar.pyzbar', 'cv2', 'numpy'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -45,4 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=['assets\\logos\\15d2ddca0a8549b2aab6bf53b1b3bee0.png'],
 )
