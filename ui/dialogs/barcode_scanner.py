@@ -3,6 +3,10 @@ Camera-based barcode scanner dialog using OpenCV and pyzbar.
 
 Writes a debug log (scan_debug.log) next to the app so scanning issues
 can be diagnosed instead of silently failing.
+
+Supports two modes:
+- Single-scan (default): scan once, show "Use Scanned Code" button
+- Continuous (cashier): auto-accept on detection, beep, keep dialog open for next scan
 """
 import os
 import sys
@@ -12,14 +16,34 @@ from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QLabel, QHBoxLayout, QPushButton,
     QFrame, QLineEdit,
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QFont, QImage, QPixmap
+from PyQt6.QtMultimedia import QSoundEffect
+from PyQt6.QtCore import QUrl
 
 ACCENT = "#E8445A"
 CARD_BG = "#FFFFFF"
 TEXT_PRI = "#1A1C2A"
 TEXT_SEC = "#888CA0"
 BORDER = "#E8EAF0"
+
+
+def _beep_sound():
+    """Create a QSoundEffect for the barcode beep."""
+    # Use a generated beep or try to load a system sound
+    effect = QSoundEffect()
+    effect.setVolume(0.5)
+    return effect
+
+
+def _play_beep():
+    """Play a simple beep sound."""
+    try:
+        # Try to use the system beep
+        import winsound
+        winsound.Beep(1000, 150)  # 1000Hz for 150ms
+    except Exception:
+        pass
 
 
 def _log_path():
@@ -65,8 +89,9 @@ class CameraThread(QThread):
         # Lazy import cv2 and pyzbar inside the thread
         try:
             import cv2
+            import numpy as np
             from pyzbar import pyzbar
-            _debug("cv2 and pyzbar imported OK in thread")
+            _debug(f"cv2={cv2.__version__}, numpy={np.__version__}, pyzbar imported OK in thread")
         except ImportError as e:
             _debug(f"IMPORT FAIL in thread: {e}")
             self.error_occurred.emit(f"Missing library: {e}")
@@ -122,6 +147,7 @@ class CameraThread(QThread):
             frame_count = 0
             decode_calls = 0
             hits = 0
+            saved_sample = False
 
             while self._running:
                 ret, frame = self._cap.read()
@@ -129,6 +155,17 @@ class CameraThread(QThread):
                     continue
 
                 frame_count += 1
+
+                # Save ONE sample frame so we can inspect what the camera actually sees
+                if not saved_sample:
+                    try:
+                        sample_path = os.path.join(
+                            os.path.dirname(_log_path()), "camera_sample.jpg")
+                        cv2.imwrite(sample_path, frame)
+                        _debug(f"Saved sample frame to {sample_path} ({frame.shape})")
+                    except Exception as ex:
+                        _debug(f"Failed to save sample: {ex}")
+                    saved_sample = True
 
                 # ---- Try to decode with several strategies ----
                 barcodes = []
@@ -143,17 +180,37 @@ class CameraThread(QThread):
                         barcodes = pyzbar.decode(gray)
                         decode_calls += 1
                     if not barcodes:
-                        # Strategy 3: grayscale + upscale x2 (helps small/blurry barcodes)
+                        # Strategy 3: grayscale + upscale x3 + SHARPEN (unsharp mask)
                         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                        big = cv2.resize(gray, None, fx=2.0, fy=2.0,
+                        # Upscale x3 with cubic interpolation
+                        big = cv2.resize(gray, None, fx=3.0, fy=3.0,
                                          interpolation=cv2.INTER_CUBIC)
-                        barcodes = pyzbar.decode(big)
+                        # Unsharp mask: sharpen to counter fixed-focus laptop cam blur
+                        blur = cv2.GaussianBlur(big, (0, 0), 1.0)
+                        sharp = cv2.addWeighted(big, 1.5, blur, -0.5, 0)
+                        barcodes = pyzbar.decode(sharp)
                         decode_calls += 1
                     if not barcodes:
-                        # Strategy 4: Otsu threshold (max contrast)
+                        # Strategy 4: Otsu threshold (max contrast) on sharpened upscaled
                         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                        big = cv2.resize(gray, None, fx=3.0, fy=3.0,
+                                         interpolation=cv2.INTER_CUBIC)
+                        blur = cv2.GaussianBlur(big, (0, 0), 1.0)
+                        sharp = cv2.addWeighted(big, 1.5, blur, -0.5, 0)
                         _, thresh = cv2.threshold(
-                            gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                            sharp, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                        barcodes = pyzbar.decode(thresh)
+                        decode_calls += 1
+                    if not barcodes:
+                        # Strategy 5: adaptive threshold (better for uneven lighting)
+                        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                        big = cv2.resize(gray, None, fx=3.0, fy=3.0,
+                                         interpolation=cv2.INTER_CUBIC)
+                        blur = cv2.GaussianBlur(big, (0, 0), 1.0)
+                        sharp = cv2.addWeighted(big, 1.5, blur, -0.5, 0)
+                        thresh = cv2.adaptiveThreshold(
+                            sharp, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                            cv2.THRESH_BINARY, 31, 5)
                         barcodes = pyzbar.decode(thresh)
                         decode_calls += 1
                 except Exception as ex:
@@ -211,16 +268,31 @@ class CameraThread(QThread):
 
 
 class BarcodeScannerDialog(QDialog):
-    """Dialog that opens the camera and scans for barcodes."""
+    """Dialog that opens the camera and scans for barcodes.
 
-    def __init__(self, parent=None, business_id=0):
+    Args:
+        parent: Parent widget
+        business_id: Business ID for product lookup
+        auto_accept: If True, immediately accept and close on barcode detection (cashier mode)
+        continuous: If True, keep dialog open after detection for multiple scans (cashier mode)
+    """
+
+    # Signal emitted when a barcode is detected in continuous mode
+    barcode_added = pyqtSignal(str)
+
+    def __init__(self, parent=None, business_id=0, auto_accept=False, continuous=False):
         super().__init__(parent)
         self.business_id = business_id
+        self.auto_accept = auto_accept
+        self.continuous = continuous
         self.scanned_barcode = None
         self._camera_thread = None
+        self._scanned_barcodes = []  # For continuous mode
 
         self.setWindowTitle("Scan Barcode")
-        self.setFixedSize(560, 560)
+        # In continuous mode, make dialog slightly taller for scan list
+        height = 620 if continuous else 560
+        self.setFixedSize(560, height)
         self.setStyleSheet(f"background:{CARD_BG};")
         self._build_ui()
 
@@ -253,11 +325,30 @@ class BarcodeScannerDialog(QDialog):
         lo.addWidget(self.preview_frame, alignment=Qt.AlignmentFlag.AlignCenter)
 
         # Status label
-        self.status_label = QLabel("Point your camera at a barcode. Hold still ~15-20cm away.")
+        self.status_label = QLabel(
+            "Point camera at barcode. Hold ~30-50cm back — laptop cams are fixed-focus.\n"
+            "Good even lighting helps. Avoid glare on shiny barcodes."
+        )
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet(f"color:{TEXT_SEC};background:transparent;font-size:13px;")
         lo.addWidget(self.status_label)
+
+        # Scanned items list (continuous mode only)
+        if self.continuous:
+            self.scan_count_lbl = QLabel("Scanned: 0 items")
+            self.scan_count_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.scan_count_lbl.setStyleSheet(
+                f"color:{TEXT_SEC};background:transparent;font-size:12px;font-weight:bold;")
+            lo.addWidget(self.scan_count_lbl)
+
+            self.scanned_list = QLabel("")
+            self.scanned_list.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.scanned_list.setWordWrap(True)
+            self.scanned_list.setStyleSheet(
+                f"color:#1D9E75;background:#F0F7F4;border:1px solid #C8E6D9;"
+                f"border-radius:8px;padding:8px;font-size:12px;min-height:60px;")
+            lo.addWidget(self.scanned_list)
 
         # Manual entry fallback
         manual_row = QHBoxLayout()
@@ -398,12 +489,50 @@ class BarcodeScannerDialog(QDialog):
 
     def _on_barcode_detected(self, barcode):
         """Handle detected barcode."""
-        if self.scanned_barcode is None:
+        # Play beep sound
+        _play_beep()
+
+        if self.continuous:
+            # Add to scanned list (avoid duplicates in same session)
+            if barcode not in self._scanned_barcodes:
+                self._scanned_barcodes.append(barcode)
+                self.scan_count_lbl.setText(f"Scanned: {len(self._scanned_barcodes)} items")
+                self.scanned_list.setText("\n".join(self._scanned_barcodes[-10:]))  # Show last 10
+                self.scanned_barcode = barcode  # Keep latest for get_barcode()
+                self.status_label.setText(f"✓ Detected: {barcode}")
+                self.status_label.setStyleSheet(
+                    f"color:#1D9E75;background:transparent;font-size:13px;font-weight:bold;")
+                # Emit signal for parent to handle (add to cart, etc.)
+                if hasattr(self, "barcode_added"):
+                    self.barcode_added.emit(barcode)
+                # In continuous mode, keep dialog open — do NOT accept/close
+                # Add a brief pause to avoid double-scanning same item
+                QTimer.singleShot(500, self._clear_status)
+
+        elif self.auto_accept:
+            # Single scan, auto-accept immediately
             self.scanned_barcode = barcode
             self.status_label.setText(f"✓ Detected: {barcode}")
             self.status_label.setStyleSheet(
                 f"color:#1D9E75;background:transparent;font-size:13px;font-weight:bold;")
-            self.use_btn.setEnabled(True)
+            self._stop_camera()
+            self.accept()
+
+        else:
+            # Default: wait for user to click "Use Scanned Code"
+            if self.scanned_barcode is None:
+                self.scanned_barcode = barcode
+                self.status_label.setText(f"✓ Detected: {barcode}")
+                self.status_label.setStyleSheet(
+                    f"color:#1D9E75;background:transparent;font-size:13px;font-weight:bold;")
+                self.use_btn.setEnabled(True)
+
+    def _clear_status(self):
+        """Reset status label after a brief pause in continuous mode."""
+        self.status_label.setText(
+            "Point camera at next barcode…\nOr click Cancel when done.")
+        self.status_label.setStyleSheet(
+            f"color:{TEXT_SEC};background:transparent;font-size:13px;")
 
     def _on_error(self, error_msg):
         """Handle camera errors."""

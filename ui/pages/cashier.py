@@ -1015,26 +1015,35 @@ class CashierPage(QWidget):
         return True
 
     def _open_camera_scanner(self):
-        """Open the camera-based barcode scanner dialog."""
+        """Open the camera-based barcode scanner dialog in continuous cashier mode."""
         from ui.dialogs.barcode_scanner import BarcodeScannerDialog
-        dlg = BarcodeScannerDialog(parent=self, business_id=self.business_id)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            barcode = dlg.get_barcode()
-            if barcode:
-                # Try to find product by barcode and add to cart
-                product = product_core.get_by_barcode(barcode)
-                if product and product.get("business_id") == self.business_id:
-                    self._add_to_cart(product)
-                    self.search_input.clear()
-                    self.search_input.setFocus()
-                else:
-                    from ui.dialogs.styled_message import warning as styled_warning
-                    styled_warning(
-                        self,
-                        app_settings.tr("Not found", self.business_id),
-                        f"{app_settings.tr('No product found with barcode', self.business_id)}: {barcode}"
-                    )
+        dlg = BarcodeScannerDialog(
+            parent=self,
+            business_id=self.business_id,
+            auto_accept=True,
+            continuous=True,
+        )
+
+        # Connect signal to add products to cart as they're scanned
+        dlg.barcode_added.connect(self._on_barcode_scanned)
+
+        dlg.exec()
         self.search_input.setFocus()
+
+    def _on_barcode_scanned(self, barcode):
+        """Handle a barcode detected in continuous scanning mode."""
+        # Try to find product by barcode and add to cart
+        product = product_core.get_by_barcode(barcode)
+        if product and product.get("business_id") == self.business_id:
+            self._add_to_cart(product)
+            self.search_input.clear()
+        else:
+            from ui.dialogs.styled_message import warning as styled_warning
+            styled_warning(
+                self,
+                app_settings.tr("Not found", self.business_id),
+                f"{app_settings.tr('No product found with barcode', self.business_id)}: {barcode}"
+            )
 
     def _render_grid(self, data):
         while self._grid_lo.count():
