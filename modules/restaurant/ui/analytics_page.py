@@ -84,7 +84,7 @@ class AnalyticsPage(QWidget):
         top.addStretch()
 
         self.period_box = QComboBox()
-        for label, val in [("Today", "today"), ("This Week", "week"), ("This Shift", "shift"), ("Custom", "custom")]:
+        for label, val in [("Today", "today"), ("This Week", "week"), ("This Month", "month"), ("Custom", "custom")]:
             self.period_box.addItem(label, val)
         self.period_box.currentIndexChanged.connect(self._on_period_change)
         top.addWidget(self.period_box)
@@ -135,8 +135,8 @@ class AnalyticsPage(QWidget):
     def _period_kwargs(self):
         period = self.period_box.currentData()
         kwargs = {"period": period}
-        if period == "shift":
-            kwargs["shift_start"] = app_settings.get_day_started_at(self.business_id)
+        if period == "month":
+            kwargs["month_start"] = True
         if period == "custom":
             kwargs["start_dt"] = self.date_from.date().toPyDate()
             kwargs["end_dt"] = self.date_to.date().toPyDate()

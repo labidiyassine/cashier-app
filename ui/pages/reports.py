@@ -68,16 +68,15 @@ class ReportsPage(QWidget):
     def refresh(self):
         today_summary = sales_core.get_daily_summary(self.business_id) or {}
         week_summary = sales_core.get_weekly_summary(self.business_id) or {}
-        shift_started = app_settings.get_day_started_at(self.business_id)
-        shift_summary = sales_core.get_summary_between(self.business_id, shift_started) if shift_started else {}
+        month_summary = sales_core.get_monthly_summary(self.business_id) or {}
         recent = sales_core.get_recent(self.business_id, limit=15)
 
         self._clear_metrics()
         metrics = [
             (f"{app_settings.tr('Today', self.business_id)} sales", str(int(today_summary.get("sale_count", 0))), TEXT_PRI),
             (f"{app_settings.tr('Today', self.business_id)} revenue", money(today_summary.get("revenue", 0)), ACCENT),
-            (f"{app_settings.tr('Shift', self.business_id)} sales", str(int(shift_summary.get("sale_count", 0))), "#1D9E75"),
-            (f"{app_settings.tr('Week', self.business_id)} revenue", money(week_summary.get("revenue", 0)), TEXT_SEC),
+            (f"{app_settings.tr('Week', self.business_id)} revenue", money(week_summary.get("revenue", 0)), "#1D9E75"),
+            (f"{app_settings.tr('Month', self.business_id)} revenue", money(month_summary.get("revenue", 0)), TEXT_SEC),
         ]
         for title, value, color in metrics:
             self.metrics_row.addWidget(metric_card(title, value, color=color))

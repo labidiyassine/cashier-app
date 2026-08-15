@@ -24,24 +24,6 @@ class StockPage(QWidget):
         self.title_lbl = lbl(app_settings.tr("Stock", self.business_id), 19, True)
         top.addWidget(self.title_lbl)
         top.addStretch()
-        self.shift_btn = QPushButton(app_settings.tr("Start day", self.business_id))
-        self.shift_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.shift_btn.setFixedHeight(34)
-        self.shift_btn.setStyleSheet(
-            f"QPushButton{{background:{TEXT_PRI};color:white;border:none;border-radius:8px;padding:0 16px;}}"
-            "QPushButton:hover{background:#33384D;}"
-        )
-        self.shift_btn.clicked.connect(self._start_day)
-        top.addWidget(self.shift_btn)
-
-        self.end_shift_btn = QPushButton(app_settings.tr("End shift", self.business_id))
-        self.end_shift_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.end_shift_btn.setFixedHeight(34)
-        self.end_shift_btn.setStyleSheet(
-            f"QPushButton{{background:none;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 16px;}}"
-        )
-        self.end_shift_btn.clicked.connect(self._end_shift)
-        top.addWidget(self.end_shift_btn)
 
         self.refresh_btn = QPushButton(app_settings.tr("Refresh", self.business_id))
         self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -67,8 +49,6 @@ class StockPage(QWidget):
 
     def refresh_translations(self):
         self.title_lbl.setText(app_settings.tr("Stock", self.business_id))
-        self.shift_btn.setText(app_settings.tr("Start day", self.business_id))
-        self.end_shift_btn.setText(app_settings.tr("End shift", self.business_id))
         self.refresh_btn.setText(app_settings.tr("Refresh", self.business_id))
         self.inventory_lbl.setText(app_settings.tr("Inventory", self.business_id))
         self.stock_table.setHorizontalHeaderLabels([
@@ -115,13 +95,3 @@ class StockPage(QWidget):
             self.stock_table.setItem(row_index, 2, make_text_item(str(stock), color=stock_color, bold=True))
             self.stock_table.setItem(row_index, 3, make_text_item(money(product.get("price", 0)), color=ACCENT))
             self.stock_table.setItem(row_index, 4, make_text_item(product.get("category") or "Other"))
-
-    def _start_day(self):
-        app_settings.start_day(self.business_id)
-        from ui.dialogs.styled_message import information as styled_info
-        styled_info(self, app_settings.tr("Day started", self.business_id), app_settings.tr("Shift start saved.", self.business_id))
-
-    def _end_shift(self):
-        app_settings.end_shift(self.business_id)
-        from ui.dialogs.styled_message import information as styled_info
-        styled_info(self, app_settings.tr("Shift ended", self.business_id), app_settings.tr("Shift ended", self.business_id))

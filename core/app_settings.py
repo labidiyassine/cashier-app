@@ -89,6 +89,8 @@ TRANSLATIONS = {
         "Name *": "Name *",
         "Barcode": "Barcode",
         "Price": "Price",
+        "Purchase Price": "Purchase Price",
+        "Supplier": "Supplier",
         "Stock": "Stock",
         "Unit": "Unit",
         "Category": "Category",
@@ -109,6 +111,59 @@ TRANSLATIONS = {
         "Table Map": "Table Map",
         "Restaurant mode enabled.": "Restaurant mode enabled.",
         "Restaurant mode disabled.": "Restaurant mode disabled.",
+        "Export Data": "Export Data",
+        "Import Data": "Import Data",
+        "Export": "Export",
+        "Import": "Import",
+        "Backup file (*.posbak)": "Backup file (*.posbak)",
+        "Export successful": "Export successful",
+        "Import successful": "Import successful",
+        "Data exported successfully.": "Data exported successfully.",
+        "Data imported successfully.": "Data imported successfully.",
+        "Select backup file to import": "Select backup file to import",
+        "Choose export location": "Choose export location",
+        "Export failed": "Export failed",
+        "Import failed": "Import failed",
+        "The selected file is not a valid POS backup archive.": "The selected file is not a valid POS backup archive.",
+        "Unrecognised backup format.": "Unrecognised backup format.",
+        "Export SQLite Database": "Export SQLite Database",
+        "Import SQLite Database": "Import SQLite Database",
+        "SQLite Database (*.db)": "SQLite Database (*.db)",
+        "SQLite DB exported successfully.": "SQLite DB exported successfully.",
+        "SQLite DB imported successfully.": "SQLite DB imported successfully.",
+        "SQLite export failed": "SQLite export failed",
+        "SQLite import failed": "SQLite import failed",
+        "SQLite backup only available in SQLite mode.": "SQLite backup only available in SQLite mode.",
+        "This will replace ALL data for ALL businesses!": "This will replace ALL data for ALL businesses!",
+        "Suppliers": "Suppliers",
+        "Supplier": "Supplier",
+        "Add Supplier": "Add Supplier",
+        "Edit Supplier": "Edit Supplier",
+        "Supplier name": "Supplier name",
+        "Telephone": "Telephone",
+        "Address": "Address",
+        "Email": "Email",
+        "Create Supplier": "Create Supplier",
+        "Initial Stock": "Initial Stock",
+        "Sub Category": "Sub Category",
+        "Sub Categories": "Sub Categories",
+        "Add Sub Category": "Add Sub Category",
+        "Sub Category name": "Sub Category name",
+        "Filter": "Filter",
+        "Filter by supplier": "Filter by supplier",
+        "Filter by category": "Filter by category",
+        "Min price": "Min price",
+        "Max price": "Max price",
+        "Min stock": "Min stock",
+        "Max stock": "Max stock",
+        "All": "All",
+        "All suppliers": "All suppliers",
+        "All categories": "All categories",
+        "All Suppliers": "All Suppliers",
+        "All Categories": "All Categories",
+        "All Sub-Categories": "All Sub-Categories",
+        "Sub-Categories": "Sub-Categories",
+        "Filter by sub-category": "Filter by sub-category",
     },
     "fr": {
         "Home": "Accueil",
@@ -190,6 +245,8 @@ TRANSLATIONS = {
         "Name *": "Nom *",
         "Barcode": "Code-barres",
         "Price": "Prix",
+        "Purchase Price": "Prix d'achat",
+        "Supplier": "Fournisseur",
         "Stock": "Stock",
         "Unit": "Unité",
         "Category": "Catégorie",
@@ -210,6 +267,59 @@ TRANSLATIONS = {
         "Table Map": "Plan des tables",
         "Restaurant mode enabled.": "Mode restaurant activé.",
         "Restaurant mode disabled.": "Mode restaurant désactivé.",
+        "Export Data": "Exporter les données",
+        "Import Data": "Importer les données",
+        "Export": "Exporter",
+        "Import": "Importer",
+        "Backup file (*.posbak)": "Fichier de sauvegarde (*.posbak)",
+        "Export successful": "Exportation réussie",
+        "Import successful": "Importation réussie",
+        "Data exported successfully.": "Données exportées avec succès.",
+        "Data imported successfully.": "Données importées avec succès.",
+        "Select backup file to import": "Sélectionner le fichier de sauvegarde à importer",
+        "Choose export location": "Choisir l'emplacement d'exportation",
+        "Export failed": "Échec de l'exportation",
+        "Import failed": "Échec de l'importation",
+        "The selected file is not a valid POS backup archive.": "Le fichier sélectionné n'est pas une archive de sauvegarde POS valide.",
+        "Unrecognised backup format.": "Format de sauvegarde non reconnu.",
+        "Export SQLite Database": "Exporter la base SQLite",
+        "Import SQLite Database": "Importer la base SQLite",
+        "SQLite Database (*.db)": "Base SQLite (*.db)",
+        "SQLite DB exported successfully.": "Base SQLite exportée avec succès.",
+        "SQLite DB imported successfully.": "Base SQLite importée avec succès.",
+        "SQLite export failed": "Échec de l'exportation SQLite",
+        "SQLite import failed": "Échec de l'importation SQLite",
+        "SQLite backup only available in SQLite mode.": "Sauvegarde SQLite disponible uniquement en mode SQLite.",
+        "This will replace ALL data for ALL businesses!": "Cela remplacera TOUTES les données de TOUTES les entreprises !",
+        "Suppliers": "Fournisseurs",
+        "Supplier": "Fournisseur",
+        "Add Supplier": "Ajouter un fournisseur",
+        "Edit Supplier": "Modifier le fournisseur",
+        "Supplier name": "Nom du fournisseur",
+        "Telephone": "Téléphone",
+        "Address": "Adresse",
+        "Email": "E-mail",
+        "Create Supplier": "Créer le fournisseur",
+        "Initial Stock": "Stock initial",
+        "Sub Category": "Sous-catégorie",
+        "Sub Categories": "Sous-catégories",
+        "Add Sub Category": "Ajouter une sous-catégorie",
+        "Sub Category name": "Nom de la sous-catégorie",
+        "Filter": "Filtrer",
+        "Filter by supplier": "Filtrer par fournisseur",
+        "Filter by category": "Filtrer par catégorie",
+        "Min price": "Prix min",
+        "Max price": "Prix max",
+        "Min stock": "Stock min",
+        "Max stock": "Stock max",
+        "All": "Tous",
+        "All suppliers": "Tous les fournisseurs",
+        "All categories": "Toutes les catégories",
+        "All Suppliers": "Tous les fournisseurs",
+        "All Categories": "Toutes les catégories",
+        "All Sub-Categories": "Toutes les sous-catégories",
+        "Sub-Categories": "Sous-catégories",
+        "Filter by sub-category": "Filtrer par sous-catégorie",
     },
 }
 
@@ -217,73 +327,41 @@ TRANSLATIONS = {
 def _ensure_schema():
     with get_conn() as conn:
         with conn.cursor() as cur:
-            if is_sqlite():
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS app_settings (
-                        business_id INTEGER PRIMARY KEY,
-                        company_name TEXT,
-                        fiscal_id TEXT,
-                        tax REAL NOT NULL DEFAULT 0,
-                        language TEXT NOT NULL DEFAULT 'en',
-                        logo_path TEXT,
-                        day_started_at TIMESTAMP,
-                        restaurant_mode INTEGER NOT NULL DEFAULT 0,
-                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                        FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE
-                    )
-                """)
-                # Add columns if upgrading existing DB (check existing columns first)
-                cur.execute("PRAGMA table_info('app_settings')")
-                existing = {r[1] for r in cur.fetchall()}
-                if 'company_name' not in existing:
-                    try:
-                        cur.execute("ALTER TABLE app_settings ADD COLUMN company_name TEXT")
-                    except Exception:
-                        pass
-                if 'fiscal_id' not in existing:
-                    try:
-                        cur.execute("ALTER TABLE app_settings ADD COLUMN fiscal_id TEXT")
-                    except Exception:
-                        pass
-                if 'tax' not in existing:
-                    try:
-                        cur.execute("ALTER TABLE app_settings ADD COLUMN tax REAL NOT NULL DEFAULT 0")
-                    except Exception:
-                        pass
-                if 'restaurant_mode' not in existing:
-                    try:
-                        cur.execute("ALTER TABLE app_settings ADD COLUMN restaurant_mode INTEGER NOT NULL DEFAULT 0")
-                    except Exception:
-                        pass
-            else:
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS app_settings (
-                        business_id INTEGER PRIMARY KEY REFERENCES businesses(id) ON DELETE CASCADE,
-                        company_name VARCHAR(255),
-                        fiscal_id VARCHAR(100),
-                        tax REAL NOT NULL DEFAULT 0,
-                        language VARCHAR(10) NOT NULL DEFAULT 'en',
-                        logo_path VARCHAR(255),
-                        day_started_at TIMESTAMP,
-                        restaurant_mode BOOLEAN NOT NULL DEFAULT FALSE,
-                        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-                    )
-                """)
-                # For Postgres, attempt to add missing columns but ignore if they already exist
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    business_id INTEGER PRIMARY KEY,
+                    company_name TEXT,
+                    fiscal_id TEXT,
+                    tax REAL NOT NULL DEFAULT 0,
+                    language TEXT NOT NULL DEFAULT 'en',
+                    logo_path TEXT,
+                    day_started_at TIMESTAMP,
+                    restaurant_mode INTEGER NOT NULL DEFAULT 0,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE
+                )
+            """)
+            # Add columns if upgrading existing DB (check existing columns first)
+            cur.execute("PRAGMA table_info('app_settings')")
+            existing = {r[1] for r in cur.fetchall()}
+            if 'company_name' not in existing:
                 try:
-                    cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS company_name varchar(255)")
+                    cur.execute("ALTER TABLE app_settings ADD COLUMN company_name TEXT")
                 except Exception:
                     pass
+            if 'fiscal_id' not in existing:
                 try:
-                    cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS fiscal_id varchar(100)")
+                    cur.execute("ALTER TABLE app_settings ADD COLUMN fiscal_id TEXT")
                 except Exception:
                     pass
+            if 'tax' not in existing:
                 try:
-                    cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS tax numeric DEFAULT 0 NOT NULL")
+                    cur.execute("ALTER TABLE app_settings ADD COLUMN tax REAL NOT NULL DEFAULT 0")
                 except Exception:
                     pass
+            if 'restaurant_mode' not in existing:
                 try:
-                    cur.execute("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS restaurant_mode boolean DEFAULT FALSE")
+                    cur.execute("ALTER TABLE app_settings ADD COLUMN restaurant_mode INTEGER NOT NULL DEFAULT 0")
                 except Exception:
                     pass
 
@@ -498,3 +576,27 @@ def set_restaurant_mode(business_id, enabled):
 def tr(key, business_id=None, language=None):
     lang = (language or (get_language(business_id) if business_id is not None else DEFAULT_LANGUAGE)).lower()
     return TRANSLATIONS.get(lang, TRANSLATIONS[DEFAULT_LANGUAGE]).get(key, key)
+
+
+def export_data(business_id, file_path):
+    """Export all business data to a .posbak file."""
+    from core.data_transfer import export_business_data
+    return export_business_data(business_id, file_path)
+
+
+def import_data(business_id, file_path):
+    """Import business data from a .posbak file."""
+    from core.data_transfer import import_business_data
+    return import_business_data(business_id, file_path)
+
+
+def export_sqlite_db(file_path):
+    """Export the raw SQLite database file."""
+    from core.data_transfer import export_sqlite_db as _export_sqlite_db
+    return _export_sqlite_db(file_path)
+
+
+def import_sqlite_db(file_path):
+    """Import a raw SQLite database file."""
+    from core.data_transfer import import_sqlite_db as _import_sqlite_db
+    return _import_sqlite_db(file_path)

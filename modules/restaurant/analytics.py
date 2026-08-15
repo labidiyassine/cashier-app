@@ -2,27 +2,23 @@ from datetime import datetime, timedelta
 from core.db import get_conn
 
 
-def _date_range(period, start_dt=None, end_dt=None):
+def _date_range(period, start_dt=None, end_dt=None, month_start=False):
     today = datetime.now().date()
     if period == "today":
         return str(today), str(today + timedelta(days=1))
     if period == "week":
         week_start = today - timedelta(days=today.weekday())
         return str(week_start), None
-    if period == "shift":
-        from core.app_settings import get_day_started_at
-        return None, None  # handled by caller
+    if period == "month":
+        return str(today.replace(day=1)), None
     if period == "custom":
         return str(start_dt) if start_dt else None, str(end_dt) if end_dt else None
     return str(today), str(today + timedelta(days=1))
 
 
-def sales_by_category(business_id, period="today", shift_start=None, start_dt=None, end_dt=None):
+def sales_by_category(business_id, period="today", start_dt=None, end_dt=None, month_start=False):
     """Returns list of {category, total_qty, total_revenue}."""
-    s, e = _date_range(period, start_dt, end_dt)
-    if period == "shift":
-        s = str(shift_start) if shift_start else None
-        e = None
+    s, e = _date_range(period, start_dt, end_dt, month_start)
 
     with get_conn() as conn:
         with conn.cursor() as cur:
@@ -49,12 +45,9 @@ def sales_by_category(business_id, period="today", shift_start=None, start_dt=No
             return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
-def sales_by_product(business_id, period="today", shift_start=None, start_dt=None, end_dt=None):
+def sales_by_product(business_id, period="today", start_dt=None, end_dt=None, month_start=False):
     """Returns list of {product_name, category, total_qty, total_revenue}."""
-    s, e = _date_range(period, start_dt, end_dt)
-    if period == "shift":
-        s = str(shift_start) if shift_start else None
-        e = None
+    s, e = _date_range(period, start_dt, end_dt, month_start)
 
     with get_conn() as conn:
         with conn.cursor() as cur:
@@ -82,16 +75,13 @@ def sales_by_product(business_id, period="today", shift_start=None, start_dt=Non
             return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
-def best_sellers(business_id, period="today", limit=5, shift_start=None, start_dt=None, end_dt=None):
-    rows = sales_by_product(business_id, period, shift_start, start_dt, end_dt)
+def best_sellers(business_id, period="today", limit=5, start_dt=None, end_dt=None, month_start=False):
+    rows = sales_by_product(business_id, period, start_dt, end_dt, month_start)
     return rows[:limit]
 
 
-def summary(business_id, period="today", shift_start=None, start_dt=None, end_dt=None):
-    s, e = _date_range(period, start_dt, end_dt)
-    if period == "shift":
-        s = str(shift_start) if shift_start else None
-        e = None
+def summary(business_id, period="today", start_dt=None, end_dt=None, month_start=False):
+    s, e = _date_range(period, start_dt, end_dt, month_start)
 
     with get_conn() as conn:
         with conn.cursor() as cur:

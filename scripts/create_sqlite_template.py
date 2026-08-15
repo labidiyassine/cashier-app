@@ -33,6 +33,27 @@ CREATE TABLE IF NOT EXISTS categories (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS suppliers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    business_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    telephone TEXT,
+    address TEXT,
+    email TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS sub_categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    business_id INTEGER NOT NULL,
+    category_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+    FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     business_id INTEGER NOT NULL,
@@ -41,14 +62,25 @@ CREATE TABLE IF NOT EXISTS products (
     barcode TEXT UNIQUE,
     price REAL NOT NULL DEFAULT 0,
     stock INTEGER NOT NULL DEFAULT 0,
+    initial_stock INTEGER NOT NULL DEFAULT 0,
     unit TEXT NOT NULL DEFAULT 'pcs',
     active INTEGER NOT NULL DEFAULT 1,
     image_path TEXT,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    supplier_id INTEGER,
+    sub_category_id INTEGER,
+    purchase_price REAL NOT NULL DEFAULT 0,
+    supplier_name TEXT,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+    FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE SET NULL,
+    FOREIGN KEY(supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL,
+    FOREIGN KEY(sub_category_id) REFERENCES sub_categories(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode);
 CREATE INDEX IF NOT EXISTS idx_products_business_id ON products(business_id);
+CREATE INDEX IF NOT EXISTS idx_products_supplier_id ON products(supplier_id);
+CREATE INDEX IF NOT EXISTS idx_products_sub_category_id ON products(sub_category_id);
 
 CREATE TABLE IF NOT EXISTS sales (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,7 +92,9 @@ CREATE TABLE IF NOT EXISTS sales (
     payment_method TEXT NOT NULL DEFAULT 'cash',
     cash_given REAL,
     change_due REAL,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(business_id) REFERENCES businesses(id),
+    FOREIGN KEY(cashier_id) REFERENCES users(id)
 );
 
 CREATE TABLE IF NOT EXISTS sale_items (
@@ -70,15 +104,20 @@ CREATE TABLE IF NOT EXISTS sale_items (
     name TEXT NOT NULL,
     quantity REAL NOT NULL,
     unit_price REAL NOT NULL,
-    subtotal REAL NOT NULL
+    subtotal REAL NOT NULL,
+    FOREIGN KEY(sale_id) REFERENCES sales(id) ON DELETE CASCADE,
+    FOREIGN KEY(product_id) REFERENCES products(id)
 );
 
 CREATE TABLE IF NOT EXISTS app_settings (
     business_id INTEGER PRIMARY KEY,
+    company_name TEXT,
+    fiscal_id TEXT,
     language TEXT NOT NULL DEFAULT 'en',
     logo_path TEXT,
     day_started_at DATETIME,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE
 );
 
 INSERT OR IGNORE INTO users (id, name, pin, role) VALUES (1, 'Admin', '0000', 'admin');

@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[('c:/Users/yassine/Desktop/python/.venv/Lib/site-packages/pyzbar/libiconv.dll', 'pyzbar'), ('c:/Users/yassine/Desktop/python/.venv/Lib/site-packages/pyzbar/libzbar-64.dll', 'pyzbar')],
-    datas=[('assets/logos/15d2ddca0a8549b2aab6bf53b1b3bee0.png', 'assets/logos'), ('core/data/posapp.db', 'core/data')],
+    datas=[('assets/logos/15d2ddca0a8549b2aab6bf53b1b3bee0.png', 'assets/logos'), ('database/posapp.db', 'database')],
     hiddenimports=['pyzbar', 'pyzbar.pyzbar', 'cv2', 'numpy', 'winsound'],
     hookspath=[],
     hooksconfig={},

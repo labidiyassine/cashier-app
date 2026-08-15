@@ -2,10 +2,9 @@ import os
 import sqlite3
 import sys
 from contextlib import contextmanager
-from config.settings import DB_CONFIG
 
 _pool = None
-_use_sqlite = False
+_use_sqlite = True
 _sqlite_path = None
 
 
@@ -69,12 +68,16 @@ class _SQLiteConnProxy:
             return None
 
 
-def _init_sqlite(db_file):
-    os.makedirs(os.path.dirname(db_file), exist_ok=True)
-    conn = sqlite3.connect(db_file)
+def _create_schema(conn):
+    """Create the full SQLite schema (idempotent -- uses CREATE TABLE IF NOT EXISTS).
+
+    Runs on every db.init() call so that any pre-existing database file is
+    brought up to date with all tables (e.g. when an old DB is missing newly
+    added tables like `suppliers` or `sub_categories`).
+    """
     conn.execute("PRAGMA foreign_keys = ON;")
     cur = conn.cursor()
-    # Create sqlite-compatible schema
+    # Create sqlite-compatible schema with all migrations applied
     cur.executescript(r"""
     CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,6 +104,27 @@ def _init_sqlite(db_file):
         FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS suppliers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        business_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        telephone TEXT,
+        address TEXT,
+        email TEXT,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS sub_categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        business_id INTEGER NOT NULL,
+        category_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE,
+        FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS products (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         business_id INTEGER NOT NULL,
@@ -109,16 +133,23 @@ def _init_sqlite(db_file):
         barcode TEXT UNIQUE,
         price REAL NOT NULL DEFAULT 0,
         stock INTEGER NOT NULL DEFAULT 0,
+        initial_stock INTEGER NOT NULL DEFAULT 0,
         unit TEXT NOT NULL DEFAULT 'pcs',
         active INTEGER NOT NULL DEFAULT 1,
         image_path TEXT,
+        supplier_id INTEGER,
+        sub_category_id INTEGER,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(business_id) REFERENCES businesses(id) ON DELETE CASCADE,
-        FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE SET NULL
+        FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE SET NULL,
+        FOREIGN KEY(supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL,
+        FOREIGN KEY(sub_category_id) REFERENCES sub_categories(id) ON DELETE SET NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode);
     CREATE INDEX IF NOT EXISTS idx_products_business_id ON products(business_id);
+    CREATE INDEX IF NOT EXISTS idx_products_supplier_id ON products(supplier_id);
+    CREATE INDEX IF NOT EXISTS idx_products_sub_category_id ON products(sub_category_id);
 
     CREATE TABLE IF NOT EXISTS sales (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -162,63 +193,24 @@ def _init_sqlite(db_file):
     INSERT OR IGNORE INTO businesses (id, name, module) VALUES (1, 'My Market', 'market');
     """)
     conn.commit()
+
+
+def _init_sqlite(db_file):
+    os.makedirs(os.path.dirname(db_file), exist_ok=True)
+    conn = sqlite3.connect(db_file)
+    _create_schema(conn)
     conn.close()
 
 
 def init():
-    """Initialize DB connection: try Postgres first, fallback to a local SQLite file."""
+    """Initialize SQLite DB connection."""
     global _pool, _use_sqlite, _sqlite_path
-    mode = (os.getenv("POSAPP_DB_MODE") or "").strip().lower()
 
-    if mode == "sqlite":
-        print("[DB] POSAPP_DB_MODE=sqlite, using local SQLite.")
-        _pool = None
-        _use_sqlite = True
-        # Put DB next to the app so it travels with the app folder
-        if getattr(sys, "frozen", False):
-            app_dir = os.path.dirname(sys.executable)
-        else:
-            app_dir = os.path.dirname(os.path.abspath(__file__))
-        db_dir = os.path.join(app_dir, "data")
-        os.makedirs(db_dir, exist_ok=True)
-        _sqlite_path = os.path.join(db_dir, "posapp.db")
-        if not os.path.exists(_sqlite_path):
-            bundled_db = None
-            if getattr(sys, "frozen", False):
-                meipass = getattr(sys, "_MEIPASS", None)
-                if meipass:
-                    candidate = os.path.join(meipass, "database", "posapp.db")
-                    if os.path.exists(candidate):
-                        bundled_db = candidate
-            if bundled_db:
-                import shutil
+    # Always use SQLite
+    _pool = None
+    _use_sqlite = True
 
-                shutil.copyfile(bundled_db, _sqlite_path)
-                print(f"[DB] Copied bundled DB to {_sqlite_path}")
-            else:
-                _init_sqlite(_sqlite_path)
-        print(f"[DB] Using SQLite DB at {_sqlite_path}")
-        return
-
-    try:
-        import psycopg2.pool
-
-        _pool = psycopg2.pool.SimpleConnectionPool(
-            minconn=1,
-            maxconn=10,
-            host=DB_CONFIG["host"],
-            port=DB_CONFIG["port"],
-            database=DB_CONFIG["database"],
-            user=DB_CONFIG["user"],
-            password=DB_CONFIG["password"],
-        )
-        print("[DB] Connected to Postgres.")
-        _use_sqlite = False
-        return
-    except Exception as e:  # pragma: no cover - fallback path
-        print(f"[DB] Postgres connection failed, falling back to SQLite: {e}")
-
-    # Fallback to sqlite
+    # Put DB next to the app so it travels with the app folder
     if getattr(sys, "frozen", False):
         app_dir = os.path.dirname(sys.executable)
     else:
@@ -226,76 +218,53 @@ def init():
     db_dir = os.path.join(app_dir, "data")
     os.makedirs(db_dir, exist_ok=True)
     _sqlite_path = os.path.join(db_dir, "posapp.db")
-    # If an embedded sqlite DB is bundled with the exe (PyInstaller _MEIPASS), copy it
-    bundled_db = None
-    if getattr(sys, "frozen", False):
-        meipass = getattr(sys, "_MEIPASS", None)
-        if meipass:
-            candidate = os.path.join(meipass, "database", "posapp.db")
-            if os.path.exists(candidate):
-                bundled_db = candidate
 
-    if bundled_db and not os.path.exists(_sqlite_path):
-        # copy bundled DB to user data dir
-        try:
+    if not os.path.exists(_sqlite_path):
+        bundled_db = None
+        if getattr(sys, "frozen", False):
+            meipass = getattr(sys, "_MEIPASS", None)
+            if meipass:
+                candidate = os.path.join(meipass, "database", "posapp.db")
+                if os.path.exists(candidate):
+                    bundled_db = candidate
+        if bundled_db:
             import shutil
-
             shutil.copyfile(bundled_db, _sqlite_path)
             print(f"[DB] Copied bundled DB to {_sqlite_path}")
-        except Exception as e:
-            print(f"[DB] Failed to copy bundled DB: {e}")
+        else:
             _init_sqlite(_sqlite_path)
     else:
-        _init_sqlite(_sqlite_path)
-    _use_sqlite = True
+        # Database already exists — ensure schema is up-to-date
+        conn = sqlite3.connect(_sqlite_path)
+        _create_schema(conn)
+        conn.close()
     print(f"[DB] Using SQLite DB at {_sqlite_path}")
 
 
 @contextmanager
 def get_conn():
-    global _pool, _use_sqlite, _sqlite_path
-    if _use_sqlite:
-        if not _sqlite_path:
-            raise RuntimeError("SQLite DB not initialized. Call db.init() first.")
-        conn = sqlite3.connect(_sqlite_path)
-        conn.row_factory = sqlite3.Row
-        proxy = _SQLiteConnProxy(conn)
-        try:
-            yield proxy
-            proxy.commit()
-        except Exception:
-            proxy.rollback()
-            raise
-        finally:
-            proxy.close()
-
-    else:
-        if _pool is None:
-            raise RuntimeError("DB not initialized. Call db.init() first.")
-        conn = _pool.getconn()
-        try:
-            yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            _pool.putconn(conn)
+    global _sqlite_path
+    if not _sqlite_path:
+        raise RuntimeError("SQLite DB not initialized. Call db.init() first.")
+    conn = sqlite3.connect(_sqlite_path)
+    conn.row_factory = sqlite3.Row
+    proxy = _SQLiteConnProxy(conn)
+    try:
+        yield proxy
+        proxy.commit()
+    except Exception:
+        proxy.rollback()
+        raise
+    finally:
+        proxy.close()
 
 
 def close():
-    global _pool, _use_sqlite
-    if _use_sqlite:
-        # nothing to close for sqlite files here
-        print("[DB] SQLite mode, nothing to close.")
-        return
-    if _pool:
-        _pool.closeall()
-        print("[DB] Closed.")
+    print("[DB] SQLite mode, nothing to close.")
 
 
 def is_sqlite():
-    return _use_sqlite
+    return True
 
 
 def sqlite_path():

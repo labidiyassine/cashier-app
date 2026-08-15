@@ -115,6 +115,12 @@ def get_weekly_summary(business_id):
     return get_summary_between(business_id, week_start, None)
 
 
+def get_monthly_summary(business_id):
+    start = datetime.now().date()
+    month_start = start.replace(day=1)
+    return get_summary_between(business_id, month_start, None)
+
+
 def get_summary_between(business_id, start_dt, end_dt=None):
     with get_conn() as conn:
         with conn.cursor() as cur:

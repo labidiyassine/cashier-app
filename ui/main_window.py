@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import QFont
 from core import app_settings
 from ui.pages.cashier import CashierPage
-from ui.pages.products_admin import ProductsAdminPage
+from ui.pages.products_admin import ProductsAdminPage, SuppliersPage
 from config.settings import APP_NAME
 
 
@@ -52,8 +52,10 @@ class MainWindow(QMainWindow):
         # Fixed nav pages
         self._cashier_page = self._make_cashier_page()
         self._products_page = ProductsAdminPage(self.business_id)
+        self._suppliers_page = SuppliersPage(self.business_id)
         self._add_nav(self._sidebar_layout, "Cashier", self._cashier_page)
         self._add_nav(self._sidebar_layout, "Products", self._products_page)
+        self._add_nav(self._sidebar_layout, "Suppliers", self._suppliers_page)
 
         self._sidebar_layout.addStretch()
 
@@ -151,6 +153,8 @@ class MainWindow(QMainWindow):
             self._cashier_page.refresh_translations()
         if hasattr(self, "_products_page") and hasattr(self._products_page, "refresh_translations"):
             self._products_page.refresh_translations()
+        if hasattr(self, "_suppliers_page") and hasattr(self._suppliers_page, "refresh_translations"):
+            self._suppliers_page.refresh_translations()
 
     def _switch_page(self, index):
         self._pages.setCurrentIndex(index)

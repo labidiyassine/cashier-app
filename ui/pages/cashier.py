@@ -10,8 +10,12 @@ from PyQt6.QtGui import QFont, QKeySequence, QShortcut
 from core import app_settings
 from core import products as product_core
 from core import sales as sales_core
+from core import suppliers as supplier_core
+from core import categories as category_core
+from core import sub_categories as sub_category_core
 from config.settings import CURRENCY, TAX_RATE as DEFAULT_TAX_RATE
 from core.app_settings import get_tax
+from core.db import is_sqlite
 from ui.pages.reports import ReportsPage
 from ui.pages.stock import StockPage
 from ui.pages.bills import BillsPage
@@ -151,32 +155,6 @@ class _SettingsPage(QWidget):
         company_lo.addWidget(self.fiscal_id_input)
         cards.addWidget(company_card)
 
-        shift_card = QFrame()
-        shift_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
-        shift_lo = QVBoxLayout(shift_card)
-        shift_lo.setContentsMargins(16, 12, 16, 12)
-        shift_lo.setSpacing(6)
-        self.shift_lbl = _lbl(app_settings.tr("Shift started", self.business_id), 11, color=TEXT_SEC)
-        shift_lo.addWidget(self.shift_lbl)
-        self.shift_label = _lbl(self._shift_text(), 18, bold=True)
-        shift_lo.addWidget(self.shift_label)
-        self.start_btn = QPushButton(app_settings.tr("Start day", self.business_id))
-        self.start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.start_btn.clicked.connect(self._start_day)
-        self.start_btn.setStyleSheet(
-            f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:8px;padding:0 12px;height:32px;}}"
-            f"QPushButton:hover{{background:#D03550;}}"
-        )
-        shift_lo.addWidget(self.start_btn)
-        self.end_btn = QPushButton(app_settings.tr("End shift", self.business_id))
-        self.end_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.end_btn.clicked.connect(self._end_shift)
-        self.end_btn.setStyleSheet(
-            f"QPushButton{{background:transparent;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;height:32px;}}"
-        )
-        shift_lo.addWidget(self.end_btn)
-        cards.addWidget(shift_card)
-
         # Restaurant mode card
         rest_card = QFrame()
         rest_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
@@ -224,6 +202,35 @@ class _SettingsPage(QWidget):
         tax_lo.addWidget(self.tax_input)
         cards.addWidget(tax_card)
 
+        # SQLite Database card (full database backup/restore)
+        sqlite_card = QFrame()
+        sqlite_card.setStyleSheet(f"QFrame{{background:{CARD_BG};border:1px solid {BORDER};border-radius:12px;}}")
+        sqlite_lo = QVBoxLayout(sqlite_card)
+        sqlite_lo.setContentsMargins(16, 12, 16, 12)
+        sqlite_lo.setSpacing(6)
+        self.sqlite_lbl = _lbl(app_settings.tr("Export SQLite Database", self.business_id), 11, color=TEXT_SEC)
+        sqlite_lo.addWidget(self.sqlite_lbl)
+        self.sqlite_warning = _lbl(app_settings.tr("This will replace ALL data for ALL businesses!", self.business_id), 10, color="#D03550")
+        sqlite_lo.addWidget(self.sqlite_warning)
+        sqlite_btns = QHBoxLayout()
+        self.sqlite_export_btn = QPushButton(app_settings.tr("Export", self.business_id))
+        self.sqlite_export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sqlite_export_btn.clicked.connect(self._export_sqlite_db)
+        self.sqlite_export_btn.setStyleSheet(
+            f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:8px;padding:0 16px;height:32px;}}"
+            f"QPushButton:hover{{background:#D03550;}}"
+        )
+        self.sqlite_import_btn = QPushButton(app_settings.tr("Import", self.business_id))
+        self.sqlite_import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sqlite_import_btn.clicked.connect(self._import_sqlite_db)
+        self.sqlite_import_btn.setStyleSheet(
+            f"QPushButton{{background:transparent;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 16px;height:32px;}}"
+        )
+        sqlite_btns.addWidget(self.sqlite_export_btn)
+        sqlite_btns.addWidget(self.sqlite_import_btn)
+        sqlite_lo.addLayout(sqlite_btns)
+        cards.addWidget(sqlite_card)
+
         cards.addStretch()
         lo.addLayout(cards)
 
@@ -268,12 +275,13 @@ class _SettingsPage(QWidget):
         self.fiscal_id_input.setPlaceholderText(app_settings.tr("Fiscal ID", self.business_id))
         self.pick_btn.setText(app_settings.tr("Select logo", self.business_id))
         self.remove_btn.setText(app_settings.tr("Remove logo", self.business_id))
-        self.shift_lbl.setText(app_settings.tr("Shift started", self.business_id))
-        self.start_btn.setText(app_settings.tr("Start day", self.business_id))
-        self.end_btn.setText(app_settings.tr("End shift", self.business_id))
         self.save_btn.setText(app_settings.tr("Save settings", self.business_id))
         self.rest_lbl.setText(app_settings.tr("Restaurant Mode", self.business_id))
         self.tax_lbl.setText(app_settings.tr("Tax", self.business_id))
+        self.sqlite_lbl.setText(app_settings.tr("Export SQLite Database", self.business_id))
+        self.sqlite_warning.setText(app_settings.tr("This will replace ALL data for ALL businesses!", self.business_id))
+        self.sqlite_export_btn.setText(app_settings.tr("Export", self.business_id))
+        self.sqlite_import_btn.setText(app_settings.tr("Import", self.business_id))
         # update tax input from settings
         try:
             current = float(app_settings.get_tax(self.business_id) or 0.0)
@@ -290,14 +298,6 @@ class _SettingsPage(QWidget):
         except Exception:
             pass
         self._refresh_logo_preview()
-
-    def _shift_text(self):
-        started = app_settings.get_day_started_at(self.business_id)
-        if started and hasattr(started, "strftime"):
-            return started.strftime("%Y-%m-%d %H:%M")
-        if started:
-            return str(started)
-        return "--"
 
     def _refresh_logo_preview(self):
         from PyQt6.QtGui import QPixmap
@@ -334,13 +334,86 @@ class _SettingsPage(QWidget):
         self._remove_logo = True
         self._refresh_logo_preview()
 
-    def _start_day(self):
-        app_settings.start_day(self.business_id)
-        self.shift_label.setText(self._shift_text())
+    def _export_sqlite_db(self):
+        if not is_sqlite():
+            from ui.dialogs.styled_message import critical as styled_critical
+            styled_critical(
+                self,
+                app_settings.tr("SQLite export failed", self.business_id),
+                app_settings.tr("SQLite backup only available in SQLite mode.", self.business_id),
+            )
+            return
 
-    def _end_shift(self):
-        app_settings.end_shift(self.business_id)
-        self.shift_label.setText(self._shift_text())
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            app_settings.tr("Choose export location", self.business_id),
+            "",
+            app_settings.tr("SQLite Database (*.db)", self.business_id),
+        )
+        if path:
+            if not path.lower().endswith(".db"):
+                path += ".db"
+            try:
+                app_settings.export_sqlite_db(path)
+                from ui.dialogs.styled_message import information as styled_info
+                styled_info(
+                    self,
+                    app_settings.tr("Export successful", self.business_id),
+                    app_settings.tr("SQLite DB exported successfully.", self.business_id),
+                )
+            except Exception as e:
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(
+                    self,
+                    app_settings.tr("SQLite export failed", self.business_id),
+                    str(e),
+                )
+
+    def _import_sqlite_db(self):
+        if not is_sqlite():
+            from ui.dialogs.styled_message import critical as styled_critical
+            styled_critical(
+                self,
+                app_settings.tr("SQLite import failed", self.business_id),
+                app_settings.tr("SQLite backup only available in SQLite mode.", self.business_id),
+            )
+            return
+
+        # Show warning before proceeding
+        from ui.dialogs.styled_message import question as styled_question
+        reply = styled_question(
+            self,
+            app_settings.tr("Import SQLite Database", self.business_id),
+            app_settings.tr("This will replace ALL data for ALL businesses!", self.business_id),
+        )
+        if not reply:
+            return
+
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            app_settings.tr("Select backup file to import", self.business_id),
+            "",
+            app_settings.tr("SQLite Database (*.db)", self.business_id),
+        )
+        if path:
+            try:
+                app_settings.import_sqlite_db(path)
+                from ui.dialogs.styled_message import information as styled_info
+                styled_info(
+                    self,
+                    app_settings.tr("Import successful", self.business_id),
+                    app_settings.tr("SQLite DB imported successfully.", self.business_id),
+                )
+                self.refresh_translations()
+                if self._on_language_changed:
+                    self._on_language_changed()
+            except Exception as e:
+                from ui.dialogs.styled_message import critical as styled_critical
+                styled_critical(
+                    self,
+                    app_settings.tr("SQLite import failed", self.business_id),
+                    str(e),
+                )
 
     def _save(self):
         app_settings.set_company_name(self.business_id, self.company_name_input.text().strip() or None)
@@ -720,7 +793,6 @@ class CashierPage(QWidget):
             btn.setChecked(label == name)
         if name == "Home":
             self.search_input.setFocus()
-            self._refresh_day_status()
 
     def _mk_main(self):
         lo = QVBoxLayout()
@@ -754,28 +826,6 @@ class CashierPage(QWidget):
         self.scan_btn.clicked.connect(self._open_camera_scanner)
         top.addWidget(self.scan_btn)
         lo.addLayout(top)
-        self.day_status_lbl = _lbl("--", 11, color=TEXT_SEC)
-        self.btn_start_day = QPushButton(app_settings.tr("Start day", self.business_id))
-        self.btn_start_day.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_start_day.setFixedHeight(30)
-        self.btn_start_day.setStyleSheet(
-            f"QPushButton{{background:{ACCENT};color:white;border:none;border-radius:8px;padding:0 12px;}}"
-            f"QPushButton:hover{{background:#D03550;}}"
-        )
-        self.btn_start_day.clicked.connect(self._start_day_from_home)
-        self.btn_end_shift = QPushButton(app_settings.tr("End shift", self.business_id))
-        self.btn_end_shift.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_end_shift.setFixedHeight(30)
-        self.btn_end_shift.setStyleSheet(
-            f"QPushButton{{background:transparent;color:{TEXT_SEC};border:1px solid {BORDER};border-radius:8px;padding:0 12px;}}"
-        )
-        self.btn_end_shift.clicked.connect(self._end_shift_from_home)
-        status_row = QHBoxLayout()
-        status_row.addWidget(self.day_status_lbl)
-        status_row.addStretch()
-        status_row.addWidget(self.btn_start_day)
-        status_row.addWidget(self.btn_end_shift)
-        lo.addLayout(status_row)
         lo.addSpacing(14)
 
         cat_scroll = QScrollArea()
@@ -792,7 +842,57 @@ class CashierPage(QWidget):
         self._cat_lo.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         cat_scroll.setWidget(self._cat_container)
         lo.addWidget(cat_scroll)
-        lo.addSpacing(14)
+        lo.addSpacing(10)
+
+        # Filter row with Supplier, Category, and Sub-Category dropdowns
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(10)
+
+        # Supplier filter dropdown
+        self.filter_supplier = QComboBox()
+        self.filter_supplier.setFixedHeight(36)
+        self.filter_supplier.setStyleSheet(
+            f"QComboBox{{background:{CARD_BG};border:1px solid {BORDER};"
+            f"border-radius:8px;padding:0 12px;font-size:13px;color:{TEXT_PRI};min-width:140px;}}"
+            f"QComboBox:hover{{border-color:#C0C4D0;}}"
+            f"QComboBox::drop-down{{border:none;width:24px;}}"
+        )
+        self.filter_supplier.addItem(app_settings.tr("All Suppliers", self.business_id), None)
+        self._refresh_supplier_filter()
+        self.filter_supplier.currentIndexChanged.connect(self._do_search)
+        filter_row.addWidget(self.filter_supplier)
+
+        # Category filter dropdown
+        self.filter_category = QComboBox()
+        self.filter_category.setFixedHeight(36)
+        self.filter_category.setStyleSheet(
+            f"QComboBox{{background:{CARD_BG};border:1px solid {BORDER};"
+            f"border-radius:8px;padding:0 12px;font-size:13px;color:{TEXT_PRI};min-width:140px;}}"
+            f"QComboBox:hover{{border-color:#C0C4D0;}}"
+            f"QComboBox::drop-down{{border:none;width:24px;}}"
+        )
+        self.filter_category.addItem(app_settings.tr("All Categories", self.business_id), None)
+        self._refresh_category_filter()
+        self.filter_category.currentIndexChanged.connect(self._on_category_filter_changed)
+        filter_row.addWidget(self.filter_category)
+
+        # Sub-Category filter dropdown (depends on selected category)
+        self.filter_sub_category = QComboBox()
+        self.filter_sub_category.setFixedHeight(36)
+        self.filter_sub_category.setStyleSheet(
+            f"QComboBox{{background:{CARD_BG};border:1px solid {BORDER};"
+            f"border-radius:8px;padding:0 12px;font-size:13px;color:{TEXT_PRI};min-width:140px;}}"
+            f"QComboBox:hover{{border-color:#C0C4D0;}}"
+            f"QComboBox::drop-down{{border:none;width:24px;}}"
+        )
+        self.filter_sub_category.addItem(app_settings.tr("All Sub-Categories", self.business_id), None)
+        self.filter_sub_category.currentIndexChanged.connect(self._do_search)
+        filter_row.addWidget(self.filter_sub_category)
+
+        filter_row.addStretch()
+
+        lo.addLayout(filter_row)
+        lo.addSpacing(10)
 
         sec = QHBoxLayout()
         self.choose_lbl = QLabel(
@@ -897,7 +997,6 @@ class CashierPage(QWidget):
         )
         self.btn_pay.clicked.connect(self._open_payment)
         lo.addWidget(self.btn_pay)
-        self._refresh_day_status()
         return panel
 
     def refresh_translations(self):
@@ -905,8 +1004,6 @@ class CashierPage(QWidget):
             f'<span style="color:{TEXT_PRI};font-size:17px;font-weight:500;">{app_settings.tr("Product Catalog", self.business_id)}</span>'
         )
         self.search_input.setPlaceholderText(app_settings.tr("Search or scan barcode…  (F2)", self.business_id))
-        self.btn_start_day.setText(app_settings.tr("Start day", self.business_id))
-        self.btn_end_shift.setText(app_settings.tr("End shift", self.business_id))
         self.choose_lbl.setText(
             f'<span style="color:{TEXT_PRI};font-size:14px;font-weight:500;">{app_settings.tr("Choose Product", self.business_id)}</span>'
         )
@@ -925,36 +1022,98 @@ class CashierPage(QWidget):
         for page in (self._reports_page, self._stock_page, self._bills_page, self._settings_page):
             if hasattr(page, "refresh_translations"):
                 page.refresh_translations()
-        self._refresh_day_status()
+        self._refresh_filter_translations()
 
-    def _refresh_day_status(self):
-        started = app_settings.get_day_started_at(self.business_id)
-        if started and hasattr(started, "strftime"):
-            text = f"{app_settings.tr('Shift started', self.business_id)}: {started.strftime('%Y-%m-%d %H:%M')}"
-        elif started:
-            text = f"{app_settings.tr('Shift started', self.business_id)}: {started}"
-        else:
-            text = f"{app_settings.tr('Shift started', self.business_id)}: --"
-        if hasattr(self, 'day_status_lbl'):
-            self.day_status_lbl.setText(text)
+    def _refresh_filter_translations(self):
+        """Refresh filter dropdown labels when language changes."""
+        # Supplier filter
+        if hasattr(self, 'filter_supplier'):
+            current_sup = self.filter_supplier.currentData()
+            self.filter_supplier.blockSignals(True)
+            self.filter_supplier.setItemText(0, app_settings.tr("All Suppliers", self.business_id))
+            self.filter_supplier.blockSignals(False)
+            idx = self.filter_supplier.findData(current_sup)
+            if idx >= 0:
+                self.filter_supplier.setCurrentIndex(idx)
 
-    def _start_day_from_home(self):
-        app_settings.start_day(self.business_id)
-        self._refresh_day_status()
-        from ui.dialogs.styled_message import information as styled_info
-        styled_info(self, app_settings.tr("Day started", self.business_id), app_settings.tr("Shift start saved.", self.business_id))
+        # Category filter
+        if hasattr(self, 'filter_category'):
+            current_cat = self.filter_category.currentData()
+            self.filter_category.blockSignals(True)
+            self.filter_category.setItemText(0, app_settings.tr("All Categories", self.business_id))
+            self.filter_category.blockSignals(False)
+            idx = self.filter_category.findData(current_cat)
+            if idx >= 0:
+                self.filter_category.setCurrentIndex(idx)
 
-    def _end_shift_from_home(self):
-        app_settings.end_shift(self.business_id)
-        self._refresh_day_status()
-        from ui.dialogs.styled_message import information as styled_info
-        styled_info(self, app_settings.tr("Shift ended", self.business_id), app_settings.tr("Shift ended", self.business_id))
+        # Sub-category filter
+        if hasattr(self, 'filter_sub_category'):
+            self.filter_sub_category.blockSignals(True)
+            self.filter_sub_category.setItemText(0, app_settings.tr("All Sub-Categories", self.business_id))
+            self.filter_sub_category.blockSignals(False)
+
+    def _refresh_supplier_filter(self):
+        """Populate the supplier filter dropdown."""
+        if not hasattr(self, 'filter_supplier'):
+            return
+        current_sup = self.filter_supplier.currentData()
+        self.filter_supplier.blockSignals(True)
+        self.filter_supplier.clear()
+        self.filter_supplier.addItem(app_settings.tr("All Suppliers", self.business_id), None)
+        for sup in supplier_core.get_all(self.business_id):
+            self.filter_supplier.addItem(sup["name"], sup["id"])
+        idx = self.filter_supplier.findData(current_sup)
+        if idx >= 0:
+            self.filter_supplier.setCurrentIndex(idx)
+        self.filter_supplier.blockSignals(False)
+
+    def _refresh_category_filter(self):
+        """Populate the category filter dropdown."""
+        if not hasattr(self, 'filter_category'):
+            return
+        current_cat = self.filter_category.currentData()
+        self.filter_category.blockSignals(True)
+        self.filter_category.clear()
+        self.filter_category.addItem(app_settings.tr("All Categories", self.business_id), None)
+        for cat in category_core.get_all(self.business_id):
+            self.filter_category.addItem(cat["name"], cat["id"])
+        idx = self.filter_category.findData(current_cat)
+        if idx >= 0:
+            self.filter_category.setCurrentIndex(idx)
+        self.filter_category.blockSignals(False)
+        # Refresh sub-category filter based on selected category
+        self._refresh_sub_category_filter()
+
+    def _refresh_sub_category_filter(self):
+        """Populate the sub-category filter dropdown based on selected category."""
+        if not hasattr(self, 'filter_sub_category'):
+            return
+        category_id = self.filter_category.currentData()
+        current_sub = self.filter_sub_category.currentData()
+        self.filter_sub_category.blockSignals(True)
+        self.filter_sub_category.clear()
+        self.filter_sub_category.addItem(app_settings.tr("All Sub-Categories", self.business_id), None)
+        if category_id:
+            for sub_cat in sub_category_core.get_by_category(self.business_id, category_id):
+                self.filter_sub_category.addItem(sub_cat["name"], sub_cat["id"])
+        idx = self.filter_sub_category.findData(current_sub)
+        if idx >= 0:
+            self.filter_sub_category.setCurrentIndex(idx)
+        self.filter_sub_category.blockSignals(False)
+
+    def _on_category_filter_changed(self):
+        """Handle category filter change - update sub-category filter."""
+        self._refresh_sub_category_filter()
+        self._do_search()
 
     # ── Data ───────────────────────────────────────────────────────────────────
 
     def load_products(self):
         self._all_products = product_core.get_all(self.business_id)
         self._build_categories(self._all_products)
+        # Refresh filter dropdowns
+        self._refresh_supplier_filter()
+        self._refresh_category_filter()
         self._render_grid(self._all_products)
 
     def _build_categories(self, data):
@@ -988,9 +1147,35 @@ class CashierPage(QWidget):
         if q and self._handle_barcode_entry(q):
             return
 
-        data = product_core.search(q, self.business_id) if q else list(self._all_products)
+        # Get filter values
+        supplier_id = self.filter_supplier.currentData() if hasattr(self, 'filter_supplier') else None
+        category_id = self.filter_category.currentData() if hasattr(self, 'filter_category') else None
+        sub_category_id = self.filter_sub_category.currentData() if hasattr(self, 'filter_sub_category') else None
+
+        # Use product_core.search with all filters
+        if q:
+            data = product_core.search(
+                q, self.business_id,
+                category_id=category_id,
+                supplier_id=supplier_id,
+                sub_category_id=sub_category_id,
+            )
+        else:
+            # Apply filters without search
+            if any([supplier_id, category_id, sub_category_id]):
+                data = product_core.search(
+                    "", self.business_id,
+                    category_id=category_id,
+                    supplier_id=supplier_id,
+                    sub_category_id=sub_category_id,
+                )
+            else:
+                data = list(self._all_products)
+
+        # Also apply the category pill filter (for backward compatibility)
         if self._active_cat:
             data = [p for p in data if (p.get("category") or "Other") == self._active_cat]
+
         self._render_grid(data)
 
     def _handle_search_submit(self):
